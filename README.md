@@ -1,54 +1,50 @@
-# Analytics Portfolio: US Traffic Volume
+# Analytics Portfolio: Seattle Street Traffic
 
-Hourly vehicle counts from FHWA's Travel Monitoring Analysis System (TMAS), modeled
-with Spark SQL over Parquet and served in a Plotly Dash dashboard. Currently covers
-Georgia, January–February 2023.
+Street-level traffic volumes for Seattle's arterials, from Seattle Department of
+Transportation (SDOT) counts taken in 2023–2024. Modeled with Spark SQL over Parquet
+and served in a Plotly Dash dashboard with a street map.
 
 ```
-data.transportation.gov API              BTS NTAD ArcGIS service        seeds/*.csv
-  │ scripts/download_tmas.py               │ download_tmas_stations.py     state_fips, cities
-  ▼                                        ▼
-data/raw/tmas_volume/year=/state_cd=/    data/raw/tmas_stations.parquet
-        │  scripts/build_marts.py  (Spark SQL, run in dependency order)
+SDOT ArcGIS feature services (one per year)
+        │  scripts/download_sdot_volumes.py --year 2023 --year 2024
         ▼
-sql/staging       stg_tmas_volume        typed + labeled, one row per station/direction/lane/hour
-                  stg_tmas_stations      station lat/lon, state abbr -> FIPS, normalized station key
-sql/intermediate  int_station_hourly     station totals per hour (lane-0 aware, no double counting)
-                  int_station_daily      station totals per day + hours reported / complete-day flag
-sql/marts         dim_station            one row per station: road type, location, nearest city
-                  mart_hourly_profile    per station: weekday vs weekend hourly sums
-                  mart_monthly_volume    per station: monthly sums on complete days
-                  mart_station_coverage  per station: completeness and typical volume
+data/raw/sdot_arterial_volumes/year=2023|2024/data.parquet      (one row per line piece)
+        │  scripts/build_marts.py  (Spark SQL, models run in dependency order)
+        ▼
+sql/staging       stg_sdot_arterial_volumes   typed, cleaned street names, count vs estimate
+sql/intermediate  int_segment_latest_count    most recent count per segment across yearly layers
+sql/marts         dim_street_segment          one row per segment: volumes, count date, geometry
+                  mart_street_corridors       per street and count year: length-weighted sums
         │
         ▼
-app/app.py  (Dash: city / road type / area filters, station map, charts, tables)
+app/app.py  (Dash: street map, busiest streets, segment table)
 ```
 
 ## Data
 
-- **Source:** [FHWA TMAS hourly traffic volume](https://data.transportation.gov/resource/kv7k-jsg5)
-  (one dataset per year, 2015–2023; IDs are listed in `scripts/download_tmas.py`).
-- **Grain:** station × direction × lane × day × hour, counted by permanent roadside counters
-  and reported by state DOTs.
-- **Station locations:** [BTS NTAD TMAS Stations](https://geodata.bts.gov/datasets/usdot::travel-monitoring-analysis-system-stations-table/about)
-  (8,060 stations nationwide). Its IDs aren't zero-padded (`385` vs `000385`) and it uses state
-  abbreviations, so both are normalized in staging. For Georgia, 209 of 222 stations are located,
-  and the two sources agree on road classification for 98% of them (`dim_station.location_class_matches`).
-- **Cities:** `seeds/cities.csv` gives each city a center and radius. A station belongs to the
-  nearest city whose radius it falls within (40 km for Atlanta metro, 10–25 km elsewhere).
-- **Completeness:** counters drop out. Averages use **complete days only** (all 24 hours
-  reported), and sums are stored next to counts (`total_volume`, `station_days`), so
-  averages re-aggregate correctly across filters.
+- **Source:** [SDOT Arterial Traffic Volumes](https://services.arcgis.com/ZOyb2t4B0UYuYNYH/arcgis/rest/services/2024_Arterial_Traffic_Volumes/FeatureServer),
+  one ArcGIS feature service per year, about 1,950 arterial flow segments each.
+- **Measures per segment:** average daily traffic (ADT), average weekday traffic (AWDT), and
+  AM and PM peak-hour volumes.
+- **Each yearly layer is a snapshot, not that year's counts:** it carries the most recent
+  count for every segment, adjusted forward from older years where needed, plus SDOT
+  estimates. In the 2024 layer, about half of the segments were counted in 2023–2024.
+  `int_segment_latest_count` keeps each segment's most recent count across the loaded layers,
+  and `dim_street_segment.is_recent_count` marks the dashboard's scope: an actual count
+  taken in 2023–2024. That's 968 segments, or 284 miles of arterials.
+- **Geometry:** a segment can have several line pieces. Each piece's WGS84 coordinates are
+  stored as JSON text (Spark has no geometry type) and collected per segment.
+- **Busiest streets** are weighted by segment length, so one short, busy stretch doesn't
+  stand in for a whole street.
 
 ## Project layout
 
 | Path | What lives there |
 |---|---|
-| `src/analytics_portfolio/` | Python package: paths (`config.py`), Spark session and SQL helpers (`spark.py`) |
-| `src/analytics_portfolio/models.py` | dbt-style runner: finds models, orders them by their references, writes marts |
+| `src/analytics_portfolio/` | Python package: paths (`config.py`), Spark session and SQL helpers (`spark.py`), dbt-style model runner (`models.py`) |
 | `sql/staging`, `sql/intermediate`, `sql/marts` | SQL models; each can refer to other models, raw views and seeds by name |
-| `seeds/` | Small committed lookup CSVs (state FIPS codes, cities) |
-| `scripts/` | `download_tmas.py`, `download_tmas_stations.py` (extract), `build_marts.py` (transform) |
+| `seeds/` | Small committed lookup CSVs (none needed yet) |
+| `scripts/` | `download_sdot_volumes.py` (extract), `build_marts.py` (transform) |
 | `app/` | Dash dashboard |
 | `data/raw`, `data/marts` | Local data, git-ignored |
 | `notebooks/` | Exploration in JupyterLab |
@@ -60,14 +56,12 @@ Requires [uv](https://docs.astral.sh/uv/) and Java 17 (for Spark).
 
 ```bash
 uv sync
-uv run python scripts/download_tmas.py --year 2023 --state 13   # Georgia, ~month at a time, resumable
-uv run python scripts/download_tmas_stations.py                 # station locations, all states
+uv run python scripts/download_sdot_volumes.py --year 2023 --year 2024
 uv run python scripts/build_marts.py
-uv run python app/app.py                                        # http://127.0.0.1:8050
+uv run python app/app.py                    # http://127.0.0.1:8050
 ```
 
-More states or years: repeat `--state` (2-digit FIPS code) or change `--year`. Optionally put
-`SOCRATA_APP_TOKEN` in `.env` (see `.env.example`) for higher API rate limits.
+Other commands:
 
 ```bash
 uv run pytest            # tests
@@ -83,6 +77,5 @@ uv run jupyter lab       # notebooks
   `winutils.exe` and `hadoop.dll`. To avoid them, `read_parquet()` lists files in Python and
   passes them with `basePath` set (so partition columns are still discovered), `get_spark()`
   pre-creates `spark-warehouse/`, and marts are written through pandas/pyarrow.
-- **Download strategy:** one streamed CSV request per state and month. Offset paging needs a
-  sort on the full national table and took minutes per 50k-row page.
 - **pandas pinned below 3:** PySpark 4.3 doesn't fully support pandas 3 yet.
+- **Map tiles** come from CARTO's free basemap service and need an internet connection.
