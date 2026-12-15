@@ -15,7 +15,10 @@ from dash import Dash, Input, Output, dash_table, dcc, html
 
 from analytics_portfolio.config import MARTS_DIR
 
-TEXT_PRIMARY, TEXT_SECONDARY, GRID = "#191919", "#666666", "#e6e6e6"
+# Matches app/assets/style.css (--ink, --muted, --rule)
+TEXT_PRIMARY, TEXT_SECONDARY, GRID = "#1d232b", "#5f6b7a", "#e3e7ec"
+FONT = {"color": TEXT_PRIMARY, "family": "'Public Sans', system-ui, sans-serif", "size": 13}
+HOVER = {"bgcolor": "#ffffff", "bordercolor": GRID, "font": {"color": TEXT_PRIMARY, "family": FONT["family"]}}
 # Categorical slots 1 and 2 of the validated palette, for weekday vs weekend
 DAY_TYPE_COLORS = {"Weekday": "#257de0", "Weekend": "#f47230"}
 CONTEXT_GRAY = "#b4b4b4"
@@ -36,7 +39,7 @@ CITIES = {
     "Seattle": {
         "view": {"lat": 47.612, "lon": -122.335, "zoom": 10.1},
         "title": "Seattle arterial traffic volumes, 2023–2024",
-        "subtitle": "Average daily vehicles on city arterials from SDOT traffic counts · Source: ",
+        "subtitle": "How many vehicles use each city arterial on an average day, from traffic counts by ",
         "sources": [
             (
                 "Seattle Department of Transportation",
@@ -48,7 +51,7 @@ CITIES = {
         "map_note": (
             "Each line is an arterial segment colored by its average daily traffic, from SDOT counts taken in "
             "2023–2024. Segments whose latest count is older, or is an SDOT estimate, are hidden unless you turn "
-            "on Context. Hover a segment for its weekday volume and how many vehicles passed in its busiest "
+            'on "Show other counts and estimates." Hover a segment for its weekday volume and how many vehicles passed in its busiest '
             "morning and evening hour."
         ),
         "hour_note": "Average vehicles in each hour of the day at SDOT count locations (week-long counts, both "
@@ -57,7 +60,7 @@ CITIES = {
     "Philadelphia": {
         "view": {"lat": 39.995, "lon": -75.135, "zoom": 10.0},
         "title": "Philadelphia traffic volumes, 2023–2024",
-        "subtitle": "Average daily vehicles on state roads (PennDOT) and hourly traffic counts (DVRPC) · Sources: ",
+        "subtitle": "How many vehicles use each state road on an average day, from traffic counts by ",
         "sources": [
             (
                 "PennDOT",
@@ -71,14 +74,15 @@ CITIES = {
             "Each line is a PennDOT state-road segment (Roosevelt Blvd, Broad St, I-95 and other state routes; "
             "city-owned streets aren't covered), colored by PennDOT's current average daily traffic, shown where "
             "it rests on a count taken in 2023–2024. On divided roads each direction (NB, SB, EB, WB) is its own "
-            "line with its own volume. Turn on Context to see segments counted in other years."
+            'line with its own volume. Turn on "Show other counts and estimates" to see segments counted in other years.'
         ),
         "hour_note": "Average vehicles in each hour of the day at DVRPC count locations (counts of usually 2 "
         "weekdays, both directions combined), which cover city streets as well as state roads.",
     },
 }
 DEFAULT_CITY = "Seattle"
-MAP_HEIGHT, MAP_WIDTH_EST = 620, 1100  # px, for fitting the view to a street
+MAP_HEIGHT, MAP_WIDTH_EST = 620, 1180  # px, for fitting the view to a street
+CHART_HEIGHT = 420
 ALL_STREETS = "All streets"
 YEAR_OPTIONS = {"both": "2023–2024", "2023": "2023", "2024": "2024"}
 
@@ -192,6 +196,7 @@ def street_map(shown: pd.DataFrame, context: pd.DataFrame | None, street: str, c
                 line={"color": CONTEXT_GRAY, "width": 1.5},
                 name=CITIES[city]["context_label"],
                 hoverinfo="skip",
+                showlegend=False,
             )
         )
 
@@ -211,7 +216,7 @@ def street_map(shown: pd.DataFrame, context: pd.DataFrame | None, street: str, c
                     opacity=1.0 if is_focus else 0.3,
                     name=label,
                     legendgroup=label,
-                    showlegend=is_focus or not dim,
+                    showlegend=False,  # the volume key above the map is the legend
                     hoverinfo="skip",
                 )
             )
@@ -241,13 +246,8 @@ def street_map(shown: pd.DataFrame, context: pd.DataFrame | None, street: str, c
         },
         margin={"l": 0, "r": 0, "t": 0, "b": 0},
         height=MAP_HEIGHT,
-        legend={
-            "title": {"text": "Vehicles per day"},
-            "x": 0.01,
-            "y": 0.99,
-            "bgcolor": "rgba(255,255,255,0.9)",
-            "font": {"color": TEXT_PRIMARY},
-        },
+        font=FONT,
+        hoverlabel=HOVER,
         uirevision=f"{city}|{street}",  # keep the user's pan/zoom unless the city or street changes
     )
     return fig
@@ -274,11 +274,14 @@ def hourly_chart(street: str, year: str, city: str) -> tuple[go.Figure, str, lis
     fig = go.Figure()
     fig.update_layout(
         template="plotly_white",
-        height=380,
-        margin={"l": 10, "r": 10, "t": 30, "b": 10},
-        font={"color": TEXT_PRIMARY, "family": "system-ui, sans-serif"},
+        height=CHART_HEIGHT,
+        margin={"l": 0, "r": 8, "t": 36, "b": 0},
+        font=FONT,
+        hoverlabel=HOVER,
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
         hovermode="x unified",
-        legend={"orientation": "h", "x": 0, "y": 1.12, "font": {"color": TEXT_PRIMARY}},
+        legend={"orientation": "h", "x": 0, "y": 1.1, "font": {"color": TEXT_PRIMARY}},
         # Categorical hour axis so the unified hover header reads '4–5 PM';
         # ticks every 3 hours show the hour's start
         xaxis={
@@ -293,7 +296,7 @@ def hourly_chart(street: str, year: str, city: str) -> tuple[go.Figure, str, lis
         yaxis={
             "gridcolor": GRID,
             "tickformat": ",.0f",
-            "title": {"text": "Vehicles per hour"},
+            "title": {"text": "Vehicles per hour", "font": {"color": TEXT_SECONDARY}},
             "rangemode": "tozero",
         },
     )
@@ -370,15 +373,42 @@ def hourly_chart(street: str, year: str, city: str) -> tuple[go.Figure, str, lis
     return fig, summary, rows
 
 
-def kpi(label: str, value: str, note: str = "") -> dbc.Col:
-    return dbc.Col(
+def kpi(label: str, value: str, note: str = "") -> html.Div:
+    return html.Div(
         [
-            html.Div(label, style={"color": TEXT_SECONDARY, "fontSize": "0.9rem"}),
-            html.Div(value, style={"fontSize": "1.9rem", "fontWeight": 600}),
-            html.Div(note, style={"color": TEXT_SECONDARY, "fontSize": "0.8rem"}),
+            html.Div(label, className="kpi-label"),
+            html.Div(value, className="kpi-value"),
+            html.Div(note, className="kpi-note"),
         ],
-        md=4,
+        className="kpi",
     )
+
+
+def volume_key(city: str, show_context: bool) -> list:
+    """The map's legend, drawn above it: each swatch is as thick as its line on the map."""
+    items = [
+        html.Span(
+            [html.Span(className="swatch", style={"background": color, "height": f"{width + 2}px"}), label],
+            className="key-item",
+        )
+        for _, _, label, color, width in VOLUME_BINS
+    ]
+    if show_context:
+        items.append(
+            html.Span(
+                [
+                    html.Span(className="swatch", style={"background": CONTEXT_GRAY, "height": "3px"}),
+                    CITIES[city]["context_label"],
+                ],
+                className="key-item key-context",
+            )
+        )
+    return [html.Span("Vehicles per day", className="key-title"), *items]
+
+
+def short_label(name: str, limit: int = 26) -> str:
+    """Axis label for long multi-street names; the hover keeps the full name."""
+    return name if len(name) <= limit else name[: limit - 1].rstrip(" ,") + "…"
 
 
 def corridor_chart(year: str, street: str, city: str) -> tuple[go.Figure, list]:
@@ -398,21 +428,24 @@ def corridor_chart(year: str, street: str, city: str) -> tuple[go.Figure, list]:
     fig = go.Figure(
         go.Bar(
             x=top["avg_adt"],
-            y=top["street_name"],
+            y=top["street_name"].map(short_label),
             orientation="h",
             marker={"color": colors, "opacity": opacity, "cornerradius": 4},
-            customdata=top[["miles", "segments"]],
+            customdata=top[["miles", "segments", "street_name"]],
             hovertemplate=(
-                "<b>%{y}</b><br>%{x:,.0f} vehicles/day (length-weighted)<br>"
-                "%{customdata[0]:.1f} miles · %{customdata[1]} segments<extra></extra>"
+                "<b>%{customdata[2]}</b><br>%{x:,.0f} vehicles/day (length-weighted)<br>"
+                "%{customdata[0]:.1f} miles, %{customdata[1]} segments<extra></extra>"
             ),
         )
     )
     fig.update_layout(
         template="plotly_white",
-        height=460,
-        margin={"l": 10, "r": 10, "t": 10, "b": 10},
-        font={"color": TEXT_PRIMARY, "family": "system-ui, sans-serif"},
+        height=CHART_HEIGHT,
+        margin={"l": 0, "r": 8, "t": 36, "b": 0},
+        font=FONT,
+        hoverlabel=HOVER,
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
         xaxis={"gridcolor": GRID, "tickformat": ",.0f", "title": None},
         yaxis={"title": None},
         bargap=0.3,
@@ -428,175 +461,256 @@ def corridor_chart(year: str, street: str, city: str) -> tuple[go.Figure, list]:
     return fig, rows
 
 
-app = Dash(__name__, external_stylesheets=[dbc.themes.FLATLY], title="City Traffic Volumes")
+FONTS = "https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&display=swap"
+app = Dash(__name__, external_stylesheets=[dbc.themes.BOOTSTRAP, FONTS], title="City Traffic Volumes")
 
-app.layout = dbc.Container(
+
+def segmented(id_: str, options: list[dict], value: str) -> dbc.RadioItems:
+    """A row of toggle buttons for a short list of choices (styled in style.css)."""
+    return dbc.RadioItems(
+        id=id_,
+        options=options,
+        value=value,
+        className="segmented",
+        inputClassName="btn-check",
+        labelClassName="segment",
+        labelCheckedClassName="is-active",
+    )
+
+
+def section(title: str, *children, description=None, className: str = "") -> html.Section:
+    head = [html.H2(title)]
+    if description is not None:
+        head.append(description)
+    return html.Section(
+        [html.Div(head, className="section-head"), *children], className=f"section {className}"
+    )
+
+
+app.layout = html.Div(
     [
-        html.H2(id="title", className="mt-4 mb-1"),
-        html.P(id="subtitle", style={"color": TEXT_SECONDARY}),
-        dbc.Row(
+        html.Header(
             [
-                dbc.Col(
-                    [
-                        dbc.Label("City"),
-                        dcc.Dropdown(list(CITIES), DEFAULT_CITY, id="city", clearable=False),
-                    ],
-                    md=2,
-                ),
-                dbc.Col(
-                    [
-                        dbc.Label("Street"),
-                        dcc.Dropdown(STREET_OPTIONS[DEFAULT_CITY], ALL_STREETS, id="street", clearable=False),
-                    ],
-                    md=4,
-                ),
-                dbc.Col(
-                    [
-                        dbc.Label("Count year"),
-                        dcc.Dropdown(
-                            [{"label": v, "value": k} for k, v in YEAR_OPTIONS.items()],
-                            "both",
-                            id="year",
-                            clearable=False,
-                        ),
-                    ],
-                    md=2,
-                ),
-                dbc.Col(
-                    [
-                        dbc.Label("Context"),
+                html.H1(id="title"),
+                html.P(id="subtitle", className="subtitle"),
+            ],
+            className="masthead wrap",
+        ),
+        html.Div(
+            html.Div(
+                [
+                    html.Div(
+                        [
+                            html.Label("City", className="control-label"),
+                            segmented("city", list(CITIES), DEFAULT_CITY),
+                        ],
+                        className="control",
+                    ),
+                    html.Div(
+                        [
+                            html.Label("Street", className="control-label", htmlFor="street"),
+                            dcc.Dropdown(
+                                STREET_OPTIONS[DEFAULT_CITY], ALL_STREETS, id="street", clearable=False
+                            ),
+                        ],
+                        className="control control-street",
+                    ),
+                    html.Div(
+                        [
+                            html.Label("Count year", className="control-label"),
+                            segmented(
+                                "year", [{"label": v, "value": k} for k, v in YEAR_OPTIONS.items()], "both"
+                            ),
+                        ],
+                        className="control",
+                    ),
+                    html.Div(
                         dbc.Checklist(
-                            options=[
-                                {"label": "Show other counts and estimates in gray", "value": "context"}
-                            ],
+                            options=[{"label": "Show other counts and estimates", "value": "context"}],
                             value=[],
                             id="context",
                             switch=True,
                         ),
-                    ],
-                    md=4,
-                ),
-            ],
-            className="mb-4",
-        ),
-        dbc.Row(id="kpis", className="mb-3"),
-        dcc.Graph(id="street-map", config={"displayModeBar": False, "scrollZoom": True}),
-        html.P(
-            id="map-note",
-            style={"color": TEXT_SECONDARY, "fontSize": "0.85rem"},
-            className="mt-2 mb-4",
-        ),
-        html.H5("Traffic by hour of day"),
-        html.P(id="hour-note", style={"color": TEXT_SECONDARY}),
-        dbc.Row(
-            dbc.Col(
-                [
-                    dbc.Label("Street"),
-                    dcc.Dropdown(
-                        HOURLY_STREETS[DEFAULT_CITY], ALL_STREETS, id="hour-street", clearable=False
+                        className="control control-context",
                     ),
                 ],
-                md=5,
+                className="controls wrap",
             ),
-            className="mb-2",
+            className="control-bar",
         ),
-        html.P(id="hourly-summary", style={"fontSize": "0.95rem"}),
-        dcc.Graph(id="hourly-chart", config={"displayModeBar": False}),
-        html.Details(
+        html.Main(
             [
-                html.Summary("Table view: traffic by hour"),
-                dash_table.DataTable(
-                    id="hourly-table",
-                    columns=[
-                        {"name": "Hour", "id": "hour"},
-                        {
-                            "name": "Weekday vehicles",
-                            "id": "Weekday",
-                            "type": "numeric",
-                            "format": dash_table.Format.Format(group=","),
-                        },
-                        {
-                            "name": "Weekend vehicles",
-                            "id": "Weekend",
-                            "type": "numeric",
-                            "format": dash_table.Format.Format(group=","),
-                        },
+                html.Div(id="kpis", className="kpis"),
+                html.Div(id="volume-key", className="volume-key"),
+                dcc.Graph(
+                    id="street-map", className="map", config={"displayModeBar": False, "scrollZoom": True}
+                ),
+                html.P(id="map-note", className="note"),
+                html.Div(
+                    [
+                        section(
+                            "Traffic by hour of day",
+                            html.Div(
+                                [
+                                    html.Label("Street", className="control-label", htmlFor="hour-street"),
+                                    dcc.Dropdown(
+                                        HOURLY_STREETS[DEFAULT_CITY],
+                                        ALL_STREETS,
+                                        id="hour-street",
+                                        clearable=False,
+                                    ),
+                                ],
+                                className="control inline-control",
+                            ),
+                            html.P(id="hourly-summary", className="summary"),
+                            dcc.Graph(id="hourly-chart", config={"displayModeBar": False}),
+                            html.Details(
+                                [
+                                    html.Summary("Table view"),
+                                    dash_table.DataTable(
+                                        id="hourly-table",
+                                        columns=[
+                                            {"name": "Hour", "id": "hour"},
+                                            {
+                                                "name": "Weekday vehicles",
+                                                "id": "Weekday",
+                                                "type": "numeric",
+                                                "format": dash_table.Format.Format(group=","),
+                                            },
+                                            {
+                                                "name": "Weekend vehicles",
+                                                "id": "Weekend",
+                                                "type": "numeric",
+                                                "format": dash_table.Format.Format(group=","),
+                                            },
+                                        ],
+                                        style_cell={
+                                            "fontFamily": FONT["family"],
+                                            "textAlign": "left",
+                                            "padding": "8px 12px",
+                                            "border": "none",
+                                        },
+                                        style_header={
+                                            "fontWeight": 600,
+                                            "borderBottom": "1px solid var(--rule)",
+                                            "background": "transparent",
+                                        },
+                                        style_data={
+                                            "borderBottom": "1px solid var(--rule)",
+                                            "background": "transparent",
+                                        },
+                                    ),
+                                ]
+                            ),
+                            description=html.P(id="hour-note", className="description"),
+                        ),
+                        section(
+                            "Busiest streets",
+                            dcc.Graph(id="corridor-chart", config={"displayModeBar": False}),
+                            html.Details(
+                                [
+                                    html.Summary("Table view"),
+                                    dash_table.DataTable(
+                                        id="corridor-table",
+                                        columns=[
+                                            {"name": "Street", "id": "street_name"},
+                                            {
+                                                "name": "Avg daily volume",
+                                                "id": "avg_adt",
+                                                "type": "numeric",
+                                                "format": dash_table.Format.Format(group=","),
+                                            },
+                                            {"name": "Miles counted", "id": "miles", "type": "numeric"},
+                                            {"name": "Segments", "id": "segments", "type": "numeric"},
+                                        ],
+                                        style_cell={
+                                            "fontFamily": FONT["family"],
+                                            "textAlign": "left",
+                                            "padding": "8px 12px",
+                                            "border": "none",
+                                        },
+                                        style_header={
+                                            "fontWeight": 600,
+                                            "borderBottom": "1px solid var(--rule)",
+                                            "background": "transparent",
+                                        },
+                                        style_data={
+                                            "borderBottom": "1px solid var(--rule)",
+                                            "background": "transparent",
+                                        },
+                                    ),
+                                ]
+                            ),
+                            description=html.P(
+                                "Average daily volume per street, weighted by segment length. Streets with at least "
+                                "a quarter mile counted.",
+                                className="description",
+                            ),
+                        ),
                     ],
-                    style_cell={
-                        "fontFamily": "system-ui, sans-serif",
-                        "textAlign": "left",
-                        "padding": "4px 8px",
-                    },
-                    style_header={"fontWeight": 600},
+                    className="pair",
+                ),
+                section(
+                    "Counted segments",
+                    dash_table.DataTable(
+                        id="segment-table",
+                        page_size=15,
+                        sort_action="native",
+                        filter_action="native",
+                        columns=[
+                            {"name": "Street", "id": "street_name"},
+                            {
+                                "name": "Daily volume",
+                                "id": "adt",
+                                "type": "numeric",
+                                "format": dash_table.Format.Format(group=","),
+                            },
+                            {
+                                "name": "Weekday volume",
+                                "id": "awdt",
+                                "type": "numeric",
+                                "format": dash_table.Format.Format(group=","),
+                            },
+                            {
+                                "name": "Busiest AM hour (vehicles)",
+                                "id": "am_peak_volume",
+                                "type": "numeric",
+                                "format": dash_table.Format.Format(group=","),
+                            },
+                            {
+                                "name": "Busiest PM hour (vehicles)",
+                                "id": "pm_peak_volume",
+                                "type": "numeric",
+                                "format": dash_table.Format.Format(group=","),
+                            },
+                            {"name": "Count date", "id": "count_date"},
+                            {"name": "Miles", "id": "length_mi", "type": "numeric"},
+                        ],
+                        style_cell={
+                            "fontFamily": FONT["family"],
+                            "textAlign": "left",
+                            "padding": "8px 12px",
+                            "border": "none",
+                        },
+                        style_header={
+                            "fontWeight": 600,
+                            "borderBottom": "1px solid var(--rule)",
+                            "background": "transparent",
+                        },
+                        style_data={"borderBottom": "1px solid var(--rule)", "background": "transparent"},
+                    ),
+                    description=html.P(
+                        "Sort or filter any column. Filter text such as >20000 works on numbers.",
+                        className="description",
+                    ),
                 ),
             ],
-            className="my-3 mb-4",
+            className="wrap",
         ),
-        html.H5("Busiest streets"),
-        html.P(
-            "Average daily volume per street, weighted by segment length (streets with at least a quarter mile counted).",
-            style={"color": TEXT_SECONDARY},
+        html.Footer(
+            "Built with Spark SQL over Parquet and Plotly Dash. Counts from 2023–2024.",
+            className="footer wrap",
         ),
-        dcc.Graph(id="corridor-chart", config={"displayModeBar": False}),
-        html.Details(
-            [
-                html.Summary("Table view: busiest streets"),
-                dash_table.DataTable(
-                    id="corridor-table",
-                    columns=[
-                        {"name": "Street", "id": "street_name"},
-                        {
-                            "name": "Avg daily volume",
-                            "id": "avg_adt",
-                            "type": "numeric",
-                            "format": dash_table.Format.Format(group=","),
-                        },
-                        {"name": "Miles counted", "id": "miles", "type": "numeric"},
-                        {"name": "Segments", "id": "segments", "type": "numeric"},
-                    ],
-                ),
-            ],
-            className="my-3",
-        ),
-        html.H5("Counted segments", className="mt-4"),
-        dash_table.DataTable(
-            id="segment-table",
-            page_size=15,
-            sort_action="native",
-            filter_action="native",
-            columns=[
-                {"name": "Street", "id": "street_name"},
-                {
-                    "name": "Daily volume",
-                    "id": "adt",
-                    "type": "numeric",
-                    "format": dash_table.Format.Format(group=","),
-                },
-                {
-                    "name": "Weekday volume",
-                    "id": "awdt",
-                    "type": "numeric",
-                    "format": dash_table.Format.Format(group=","),
-                },
-                {
-                    "name": "Busiest AM hour (vehicles)",
-                    "id": "am_peak_volume",
-                    "type": "numeric",
-                    "format": dash_table.Format.Format(group=","),
-                },
-                {
-                    "name": "Busiest PM hour (vehicles)",
-                    "id": "pm_peak_volume",
-                    "type": "numeric",
-                    "format": dash_table.Format.Format(group=","),
-                },
-                {"name": "Count date", "id": "count_date"},
-                {"name": "Miles", "id": "length_mi", "type": "numeric"},
-            ],
-            style_cell={"fontFamily": "system-ui, sans-serif", "textAlign": "left", "padding": "4px 8px"},
-            style_header={"fontWeight": 600},
-        ),
-        html.Div(className="mb-5"),
     ]
 )
 
@@ -614,13 +728,21 @@ def switch_city(city: str):
     c = CITIES[city]
     links = []
     for i, (label, href) in enumerate(c["sources"]):
-        links += ([", "] if i else []) + [html.A(label, href=href)]
+        links += ([" and "] if i else []) + [html.A(label, href=href)]
     hour_note = c["hour_note"] + " Pick a street to see its own pattern; it follows the street chosen above."
-    return c["title"], [c["subtitle"], *links], c["map_note"], hour_note, STREET_OPTIONS[city], ALL_STREETS
+    return (
+        c["title"],
+        [c["subtitle"], *links, "."],
+        c["map_note"],
+        hour_note,
+        STREET_OPTIONS[city],
+        ALL_STREETS,
+    )
 
 
 @app.callback(
     Output("kpis", "children"),
+    Output("volume-key", "children"),
     Output("street-map", "figure"),
     Output("corridor-chart", "figure"),
     Output("corridor-table", "data"),
@@ -669,7 +791,7 @@ def update(city: str, street: str, year: str, context: list[str]):
         ]
         .to_dict("records")
     )
-    return kpis, fig_map, fig_corridors, corridor_rows, table
+    return kpis, volume_key(city, ctx is not None), fig_map, fig_corridors, corridor_rows, table
 
 
 def hourly_street_for(street: str, city: str) -> str:
