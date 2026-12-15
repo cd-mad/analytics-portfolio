@@ -1,10 +1,9 @@
 # Traffic App: City Street Traffic (Seattle and Philadelphia)
 
 Street-level traffic volumes for Seattle and Philadelphia from counts taken in 2023–2024,
-modeled with Spark SQL over Parquet and served in a Plotly Dash dashboard: a street map
-colored by daily traffic, traffic by hour of day and by month, the busiest streets, and a segment
-table,
-with a switch between the two cities.
+modeled with dbt on Spark SQL (in Docker) and served in a Plotly Dash dashboard: a street
+map colored by daily traffic, traffic by hour of day and by month, the busiest streets, and a
+segment table, with a switch between the two cities.
 
 ```
 Seattle                                          Philadelphia
@@ -18,23 +17,26 @@ data/raw/sdot_arterial_volumes/year=YYYY/         data/raw/penndot_roadway_traff
 data/raw/sdot_traffic_studies/year=YYYY/          data/raw/penndot_roadway_segments.parquet
 data/raw/sdot_study_hourly/year=YYYY/             data/raw/dvrpc_counts/year=YYYY/
                                                   data/raw/dvrpc_count_hourly/year=YYYY/
-        │  scripts/build_marts.py  (Spark SQL, models run in dependency order)
+        │  docker compose run --rm dbt build   (dbt-spark: Spark runs inside dbt, in a Linux container)
         ▼
-sql/functions     clean_street_name              street-name casing shared by all models (like a dbt macro)
-                  normalize_philly_street        PennDOT/DVRPC spellings to one form ('THIRTYFOURTH ST' -> '34TH ST')
-sql/staging       stg_sdot_*, stg_penndot_*, stg_dvrpc_*   one per source: typed, renamed, cleaned names
-sql/intermediate  int_segment_latest_count       Seattle: most recent count per segment across yearly layers
-                  int_seattle_street_segment     Seattle segments in the shared segment shape
-                  int_philly_street_segment      Philadelphia segments named, in the shared segment shape
-                  int_seattle_location_hourly    per location and count day, each vehicle counted once
-                  int_philly_location_hourly     same, for DVRPC counts (holidays flagged from a seed)
-sql/marts         dim_street_segment             one row per city segment: volumes, count date, geometry
-                  mart_street_corridors          per city, street and count year: length-weighted sums
-                  mart_hourly_profile            per city, location, year, weekday/weekend, hour: avg vehicles
-                  mart_monthly_profile           per city, location, year, month: avg daily vehicles
-        │
+sources    raw.*                          external tables over data/raw, registered at the start of each run
+macros     clean_street_name              street-name casing shared by all models
+           normalize_philly_street        PennDOT/DVRPC spellings to one form ('THIRTYFOURTH ST' -> '34TH ST')
+seeds      us_federal_holidays            federal holidays 2023-2024
+staging    stg_sdot_*, stg_penndot_*, stg_dvrpc_*   one view per source: typed, renamed, cleaned names
+intermediate
+           int_segment_latest_count       Seattle: most recent count per segment across yearly layers
+           int_seattle_street_segment     Seattle segments in the shared segment shape
+           int_philly_street_segment      Philadelphia segments named, in the shared segment shape
+           int_seattle_location_hourly    per location and count day, each vehicle counted once
+           int_philly_location_hourly     same, for DVRPC counts (holidays flagged from the seed)
+marts      dim_street_segment             one row per city segment: volumes, count date, geometry
+           mart_street_corridors          per city, street and count year: length-weighted sums
+           mart_hourly_profile            per city, location, year, weekday/weekend, hour: avg vehicles
+           mart_monthly_profile           per city, location, year, month: avg daily vehicles
+        │  post-hook export_parquet: each mart written to data/marts/<mart>/
         ▼
-app/app.py  (Dash: city switch, street map, traffic by hour, busiest streets, segment table)
+app/app.py  (Dash: city switch, street map, traffic by hour and month, busiest streets, segment table)
 ```
 
 ## Data
@@ -101,35 +103,42 @@ app/app.py  (Dash: city switch, street map, traffic by hour, busiest streets, se
 
 | Path | What lives there |
 |---|---|
-| `src/traffic_app/` | Python package: paths (`config.py`), Spark session and SQL helpers (`spark.py`), dbt-style model runner (`models.py`) |
-| `sql/staging`, `sql/intermediate`, `sql/marts` | SQL models; each can refer to other models, raw views and seeds by name |
-| `sql/functions` | Reusable SQL functions, registered before the models run |
-| `seeds/` | Small committed lookup CSVs (`us_federal_holidays.csv`) |
-| `scripts/` | `download_sdot_volumes.py`, `download_sdot_studies.py`, `download_philly_traffic.py` (extract), `build_marts.py` (transform) |
-| `app/` | Dash dashboard |
+| `dbt/` | dbt project: `models/` (staging, intermediate, marts, with docs, data tests and unit tests in the `.yml` files), `macros/`, `seeds/`, `profiles.yml` (Spark settings) |
+| `scripts/` | `download_sdot_volumes.py`, `download_sdot_studies.py`, `download_philly_traffic.py` (extract to `data/raw`) |
+| `app/` | Dash dashboard, reading `data/marts` |
+| `src/traffic_app/` | Shared paths (`config.py`) |
+| `Dockerfile`, `compose.yaml` | Image with Java 17, Python and the locked dependencies; services `dbt` and `app` |
 | `data/raw`, `data/marts` | Local data, git-ignored |
 | `notebooks/` | Exploration in JupyterLab |
-| `tests/` | pytest |
 
 ## Setup
 
-Requires [uv](https://docs.astral.sh/uv/) and Java 17 (for Spark). Run everything from this
-folder (`traffic-app/`); it has its own environment and lockfile.
+Requires [uv](https://docs.astral.sh/uv/) and [Docker Desktop](https://www.docker.com/products/docker-desktop/).
+Run everything from this folder (`traffic-app/`); it has its own environment and lockfile.
 
 ```bash
 cd traffic-app
 uv sync
+
+# 1. Extract: download to data/raw (runs on the host)
 uv run python scripts/download_sdot_volumes.py --year 2023 --year 2024
 uv run python scripts/download_sdot_studies.py --year 2023 --year 2024
 uv run python scripts/download_philly_traffic.py --year 2023 --year 2024
-uv run python scripts/build_marts.py
+
+# 2. Transform: build and test every dbt model (in Docker), exporting marts to data/marts
+docker compose run --rm dbt build
+
+# 3. Explore: the dashboard, on the host or in Docker
 uv run python app/app.py                    # http://127.0.0.1:8050
+docker compose up app                       # same, from the container
 ```
 
 Other commands:
 
 ```bash
-uv run pytest            # tests
+docker compose run --rm dbt test                     # data tests and unit tests only
+docker compose run --rm dbt build -s +mart_hourly_profile   # one mart and what it depends on
+docker compose run --rm dbt docs generate            # docs site in dbt/target/
 uv run ruff check .      # lint
 uv run ruff format .     # format
 uv run jupyter lab       # notebooks
@@ -137,13 +146,15 @@ uv run jupyter lab       # notebooks
 
 ## Notes
 
-- **Spark on Windows without Hadoop binaries:** Spark can open a single file on Windows, but
-  listing a folder, creating its catalog folder, or calling `df.write` needs Hadoop's
-  `winutils.exe` and `hadoop.dll`. To avoid them, `read_parquet()` lists files in Python and
-  passes them with `basePath` set (so partition columns are still discovered), `get_spark()`
-  pre-creates `spark-warehouse/`, and marts are written through Arrow/pyarrow.
-- **SQL functions can't be nested here:** Spark rejects a SQL function used together with
-  `normalize_philly_street` (which loops over its rules with `aggregate`) in one expression,
-  so models normalize Philadelphia names in a subquery and apply `clean_street_name` outside it.
+- **Why Docker:** on Windows, Spark needs Hadoop's `winutils.exe` and `hadoop.dll` to write
+  tables, and Apache doesn't publish Windows builds of them. dbt writes every model, so Spark
+  and dbt run in a Linux container instead. Spark's catalog (a Derby Hive metastore) and its
+  tables live in the `warehouse` Docker volume; `docker volume rm traffic-app_warehouse`
+  resets them.
+- **Marts for the app:** each mart is a Spark table, then a post-hook (`export_parquet`)
+  writes it as one Parquet file to `data/marts/<mart>/`, which pandas reads as a folder.
+- **Street-name macros** expand to plain nested `regexp_replace` calls, so they can be
+  combined freely (`clean_street_name(normalize_philly_street('road'))`). Their regexes are
+  emitted as Spark raw strings (`r'...'`).
 - **pandas pinned below 3:** PySpark 4.3 doesn't fully support pandas 3 yet.
 - **Map tiles** come from CARTO's free basemap service and need an internet connection.

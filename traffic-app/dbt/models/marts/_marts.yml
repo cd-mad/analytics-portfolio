@@ -1,0 +1,48 @@
+version: 2
+
+models:
+  - name: dim_street_segment
+    description: >
+      One row per street segment in each city with its latest volumes and geometry
+      (WGS84 line pieces as JSON). is_recent_count marks the dashboard's scope: an
+      actual count taken in 2023-2024.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "city || '|' || segment_id"
+    columns:
+      - name: city
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [Seattle, Philadelphia]
+      - name: segment_id
+        data_tests: [not_null]
+      - name: is_recent_count
+        data_tests: [not_null]
+
+  - name: mart_street_corridors
+    description: Street-level volumes from segments counted in 2023-2024, with length-weighted sums so years combine correctly (avg ADT = adt_x_miles / miles).
+
+  - name: mart_hourly_profile
+    description: Average vehicles per hour at each count location, by city, year and weekday/weekend. Holidays, partial days and empty days are left out.
+    columns:
+      - name: day_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [Weekday, Weekend]
+      - name: avg_vehicles
+        data_tests: [not_null]
+
+  - name: mart_monthly_profile
+    description: Average daily vehicles per count location and calendar month, by city.
+    columns:
+      - name: month
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+                quote: false

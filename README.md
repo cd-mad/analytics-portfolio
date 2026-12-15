@@ -5,16 +5,17 @@ dependencies and README.
 
 | Project | What it is |
 |---|---|
-| [traffic-app](traffic-app/) | Street traffic for Seattle and Philadelphia: public count data downloaded to Parquet, modeled in dbt-style Spark SQL layers (staging, intermediate, marts), and explored in a Plotly Dash dashboard with a street map, hour-of-day and monthly patterns. |
+| [traffic-app](traffic-app/) | Street traffic for Seattle and Philadelphia: public count data downloaded to Parquet, modeled with dbt on Spark SQL in Docker (staging, intermediate, marts), and explored in a Plotly Dash dashboard with a street map, hour-of-day and monthly patterns. |
 
 ## Working on a project
 
-Projects use [uv](https://docs.astral.sh/uv/). From a project's folder:
+Projects use [uv](https://docs.astral.sh/uv/) for Python, and Docker where a tool needs
+Linux (traffic-app runs dbt and Spark in a container). From a project's folder:
 
 ```bash
 cd traffic-app
 uv sync
-uv run pytest
+docker compose run --rm dbt build
 ```
 
 See each project's README for its data, setup and notes.

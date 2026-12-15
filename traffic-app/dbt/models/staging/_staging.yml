@@ -1,0 +1,94 @@
+version: 2
+
+models:
+  - name: stg_sdot_arterial_volumes
+    description: SDOT arterial volumes, one row per line piece per yearly layer. A layer holds each segment's latest count, so count_date can be older than layer_year.
+  - name: stg_sdot_traffic_studies
+    description: SDOT traffic count studies, one row per study.
+    columns:
+      - name: study_id
+        data_tests: [unique, not_null]
+  - name: stg_sdot_study_hourly
+    description: Hourly vehicles per SDOT study, day of week (1 = Sunday) and hour (0 = 0:00-1:00).
+  - name: stg_penndot_roadway_traffic
+    description: PennDOT state-road traffic segments in Philadelphia with current AADT and the date of the count behind it.
+    columns:
+      - name: segment_id
+        data_tests: [unique, not_null]
+  - name: stg_penndot_roadway_segments
+    description: PennDOT segment street names, normalized to match DVRPC's spelling.
+  - name: stg_dvrpc_counts
+    description: DVRPC counts in Philadelphia, one row per count.
+    columns:
+      - name: record_num
+        data_tests: [unique, not_null]
+  - name: stg_dvrpc_count_hourly
+    description: Hourly vehicles per DVRPC count.
+
+unit_tests:
+  - name: street_names_are_title_cased_but_directions_stay_upper
+    description: "'Seneca' must not become 'SEneca': only whole words are upper-cased."
+    model: stg_sdot_arterial_volumes
+    given:
+      - input: source('raw', 'sdot_arterial_volumes')
+        rows:
+          - {fid: 1, stname_ord: "NE 45TH ST"}
+          - {fid: 2, stname_ord: "HOLMAN RD NW"}
+          - {fid: 3, stname_ord: "WEST SEATTLE BR EB"}
+          - {fid: 4, stname_ord: "MERCER ST"}
+          - {fid: 5, stname_ord: "SENECA ST"}
+          - {fid: 6, stname_ord: "W EMERSON ST,W EMERSON PL"}
+    expect:
+      rows:
+        - {piece_id: 1, street_name: "NE 45th St"}
+        - {piece_id: 2, street_name: "Holman Rd NW"}
+        - {piece_id: 3, street_name: "West Seattle Br EB"}
+        - {piece_id: 4, street_name: "Mercer St"}
+        - {piece_id: 5, street_name: "Seneca St"}
+        - {piece_id: 6, street_name: "W Emerson St, W Emerson Pl"}
+
+  - name: study_location_name_is_readable
+    model: stg_sdot_traffic_studies
+    given:
+      - input: source('raw', 'sdot_traffic_studies')
+        rows:
+          - {study_id: 1, title: "RAINIER AVE S, N/O S ALASKA ST; TOTAL FLOW; CHAgg", o_street: "RAINIER AVE S", study_dirflow: TOTAL}
+    expect:
+      rows:
+        - location_key: "RAINIER AVE S, N/O S ALASKA ST"
+          location_name: "Rainier Ave S, N of S Alaska St"
+          street_name: "Rainier Ave S"
+          flow_direction: TOTAL
+
+  - name: philly_street_names_match_across_sources
+    description: PennDOT spells numbered streets out and abbreviates types; DVRPC uses digits and N/S prefixes. Both must land on one name.
+    model: stg_penndot_roadway_segments
+    given:
+      - input: source('raw', 'penndot_roadway_segments')
+        rows:
+          - {st_rt_no: "1", seg_no: "1", street_name: "THIRTYFOURTH ST"}
+          - {st_rt_no: "1", seg_no: "2", street_name: "n 34th st"}
+          - {st_rt_no: "1", seg_no: "3", street_name: "SEVENTEENTH ST"}
+          - {st_rt_no: "1", seg_no: "4", street_name: "TWENTIETH ST"}
+          - {st_rt_no: "1", seg_no: "5", street_name: "SIXTYSIXTH AV"}
+          - {st_rt_no: "1", seg_no: "6", street_name: "SECOND ST"}
+          - {st_rt_no: "1", seg_no: "7", street_name: "ROOSEVELT BL"}
+          - {st_rt_no: "1", seg_no: "8", street_name: "ROOSEVELT BOULEVARD EX"}
+          - {st_rt_no: "1", seg_no: "9", street_name: "DELAWARE EX"}
+          - {st_rt_no: "1", seg_no: "10", street_name: "S BROAD ST"}
+          - {st_rt_no: "1", seg_no: "11", street_name: "THIRTYFOURTH ST/BK-39261"}
+          - {st_rt_no: "1", seg_no: "12", street_name: "OLD SECOND ST"}
+    expect:
+      rows:
+        - {segment_no: "1", street_name: "34th St"}
+        - {segment_no: "2", street_name: "34th St"}
+        - {segment_no: "3", street_name: "17th St"}
+        - {segment_no: "4", street_name: "20th St"}
+        - {segment_no: "5", street_name: "66th Ave"}
+        - {segment_no: "6", street_name: "2nd St"}
+        - {segment_no: "7", street_name: "Roosevelt Blvd"}
+        - {segment_no: "8", street_name: "Roosevelt Expy"}
+        - {segment_no: "9", street_name: "Delaware Expy"}
+        - {segment_no: "10", street_name: "Broad St"}
+        - {segment_no: "11", street_name: "34th St"}
+        - {segment_no: "12", street_name: "Old 2nd St"}

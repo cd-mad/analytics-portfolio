@@ -1,0 +1,31 @@
+version: 2
+
+sources:
+  - name: raw
+    description: >
+      Parquet downloaded by scripts/download_*.py into data/raw/. register_raw_sources()
+      (on-run-start) points a table at each path below; `partitioned` folders are split
+      by year (year=2023/...), which becomes a `year` column.
+    schema: raw
+    tables:
+      - name: sdot_arterial_volumes
+        description: SDOT Arterial Traffic Volumes, one ArcGIS layer per year; one row per line piece.
+        meta: {path: sdot_arterial_volumes, partitioned: true}
+      - name: sdot_traffic_studies
+        description: SDOT traffic count studies (a week of counts at one spot).
+        meta: {path: sdot_traffic_studies, partitioned: true}
+      - name: sdot_study_hourly
+        description: Seattle open data "Traffic Count Studies by Hour Bins" (hr01_total = 0:00-1:00).
+        meta: {path: sdot_study_hourly, partitioned: true}
+      - name: penndot_roadway_traffic
+        description: PennDOT state-road traffic segments in Philadelphia County, with AADT and geometry.
+        meta: {path: penndot_roadway_traffic.parquet, partitioned: false}
+      - name: penndot_roadway_segments
+        description: PennDOT road segment street names (route + segment number).
+        meta: {path: penndot_roadway_segments.parquet, partitioned: false}
+      - name: dvrpc_counts
+        description: DVRPC vehicle count locations in Philadelphia (15-minute volume and class counts).
+        meta: {path: dvrpc_counts, partitioned: true}
+      - name: dvrpc_count_hourly
+        description: Hourly vehicles per DVRPC count, from the DVRPC traffic-counts API.
+        meta: {path: dvrpc_count_hourly, partitioned: true}

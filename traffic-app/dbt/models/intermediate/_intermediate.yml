@@ -1,0 +1,105 @@
+version: 2
+
+models:
+  - name: int_segment_latest_count
+    description: For each Seattle flow segment, the line pieces from the yearly layer with its most recent count (ties go to the later layer), so loading several layers never double counts.
+  - name: int_seattle_street_segment
+    description: One row per Seattle flow segment with its latest volumes and geometry.
+    columns:
+      - name: segment_id
+        data_tests: [unique, not_null]
+  - name: int_philly_street_segment
+    description: Philadelphia state-road segments with street names; divided roads get a direction suffix (NB, SB, EB, WB).
+  - name: int_seattle_location_hourly
+    description: Hourly vehicles per Seattle count location and day, both directions combined, each vehicle counted once.
+  - name: int_philly_location_hourly
+    description: Hourly vehicles per DVRPC count location and day, both directions combined, with holidays flagged.
+
+unit_tests:
+  - name: latest_count_picks_newest_count_across_layers
+    model: int_segment_latest_count
+    given:
+      - input: ref('stg_sdot_arterial_volumes')
+        rows:
+          # segment 1: the 2024 layer re-uses the 2023 count -> tie, the later layer wins
+          - {layer_year: 2023, segment_id: 1, piece_id: 10, count_date: "2023-05-01"}
+          - {layer_year: 2024, segment_id: 1, piece_id: 11, count_date: "2023-05-01"}
+          # segment 2: the 2023 layer has the newer count; both of its pieces are kept
+          - {layer_year: 2023, segment_id: 2, piece_id: 20, count_date: "2023-09-01"}
+          - {layer_year: 2023, segment_id: 2, piece_id: 21, count_date: "2023-09-01"}
+          - {layer_year: 2024, segment_id: 2, piece_id: 22, count_date: "2019-01-01"}
+    expect:
+      rows:
+        - {segment_id: 1, layer_year: 2024, piece_id: 11}
+        - {segment_id: 2, layer_year: 2023, piece_id: 20}
+        - {segment_id: 2, layer_year: 2023, piece_id: 21}
+
+  - name: seattle_location_hourly_counts_each_vehicle_once
+    model: int_seattle_location_hourly
+    given:
+      - input: ref('stg_sdot_traffic_studies')
+        rows:
+          # two-way street: per-direction studies plus their AGGREGATE total -> only a total is used,
+          # and a direct TOTAL count on the same day wins over the aggregate
+          - {study_id: 1, location_key: "A ST, N/O B ST", flow_direction: N, study_type: VOLUME COUNT, study_date: "2024-03-01", count_year: 2024}
+          - {study_id: 2, location_key: "A ST, N/O B ST", flow_direction: S, study_type: VOLUME COUNT, study_date: "2024-03-01", count_year: 2024}
+          - {study_id: 3, location_key: "A ST, N/O B ST", flow_direction: TOTAL, study_type: AGGREGATE, study_date: "2024-03-01", count_year: 2024}
+          - {study_id: 4, location_key: "A ST, N/O B ST", flow_direction: TOTAL, study_type: VOLUME COUNT, study_date: "2024-03-01", count_year: 2024}
+          # one-way street with no TOTAL study: its directional studies are summed
+          - {study_id: 5, location_key: "C ST, E/O D ST", flow_direction: E, study_type: VOLUME COUNT, study_date: "2024-05-01", count_year: 2024}
+          - {study_id: 6, location_key: "C ST, E/O D ST", flow_direction: E, study_type: VOLUME COUNT, study_date: "2024-05-01", count_year: 2024}
+      - input: ref('stg_sdot_study_hourly')
+        rows:
+          - {study_id: 1, day_of_week: 2, day_type: Weekday, is_holiday: false, hour: 8, vehicles: 10}
+          - {study_id: 2, day_of_week: 2, day_type: Weekday, is_holiday: false, hour: 8, vehicles: 20}
+          - {study_id: 3, day_of_week: 2, day_type: Weekday, is_holiday: false, hour: 8, vehicles: 30}
+          - {study_id: 4, day_of_week: 2, day_type: Weekday, is_holiday: false, hour: 8, vehicles: 31}
+          - {study_id: 5, day_of_week: 2, day_type: Weekday, is_holiday: false, hour: 8, vehicles: 5}
+          - {study_id: 6, day_of_week: 2, day_type: Weekday, is_holiday: false, hour: 8, vehicles: 7}
+    expect:
+      rows:
+        - {location_key: "A ST, N/O B ST", vehicles: 31}
+        - {location_key: "C ST, E/O D ST", vehicles: 12}
+
+  - name: seattle_location_hourly_dates_each_day_of_a_study_week
+    description: Rows carry only a day of week (1 = Sunday), so the calendar date is rebuilt from the study start; this week starts Thursday 2024-02-29 and runs into March.
+    model: int_seattle_location_hourly
+    given:
+      - input: ref('stg_sdot_traffic_studies')
+        rows:
+          - {study_id: 1, location_key: "A ST", flow_direction: TOTAL, study_type: VOLUME COUNT, study_date: "2024-02-29", count_year: 2024}
+      - input: ref('stg_sdot_study_hourly')
+        rows:
+          - {study_id: 1, day_of_week: 5, hour: 8, vehicles: 10}
+          - {study_id: 1, day_of_week: 1, hour: 8, vehicles: 10}
+          - {study_id: 1, day_of_week: 4, hour: 8, vehicles: 10}
+    expect:
+      rows:
+        - {day_of_week: 5, count_day: "2024-02-29"}  # Thursday: the start date itself
+        - {day_of_week: 1, count_day: "2024-03-03"}  # Sunday
+        - {day_of_week: 4, count_day: "2024-03-06"}  # Wednesday, the last day of the week
+
+  - name: philly_location_hourly_combines_directions
+    model: int_philly_location_hourly
+    given:
+      - input: ref('stg_dvrpc_counts')
+        rows:
+          # both-direction count plus a directional count on the same day -> the both count wins
+          - {record_num: 1, location_key: "a|b|c", flow_direction: both, count_date: "2024-04-23", count_year: 2024}
+          - {record_num: 2, location_key: "a|b|c", flow_direction: north, count_date: "2024-04-23", count_year: 2024}
+          # only directional counts -> summed
+          - {record_num: 3, location_key: "x|y|z", flow_direction: north, count_date: "2024-05-07", count_year: 2024}
+          - {record_num: 4, location_key: "x|y|z", flow_direction: south, count_date: "2024-05-07", count_year: 2024}
+      - input: ref('stg_dvrpc_count_hourly')
+        rows:
+          - {record_num: 1, count_day: "2024-07-04", day_of_week: 5, day_type: Weekday, hour: 8, vehicles: 100}
+          - {record_num: 2, count_day: "2024-05-08", day_of_week: 4, day_type: Weekday, hour: 8, vehicles: 40}
+          - {record_num: 3, count_day: "2024-05-08", day_of_week: 4, day_type: Weekday, hour: 8, vehicles: 7}
+          - {record_num: 4, count_day: "2024-05-08", day_of_week: 4, day_type: Weekday, hour: 8, vehicles: 5}
+      - input: ref('us_federal_holidays')
+        rows:
+          - {holiday_date: "2024-07-04", holiday: Independence Day}
+    expect:
+      rows:
+        - {location_key: "a|b|c", vehicles: 100, is_holiday: true}
+        - {location_key: "x|y|z", vehicles: 12, is_holiday: false}

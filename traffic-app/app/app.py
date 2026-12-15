@@ -6,6 +6,7 @@ Run with:  uv run python app/app.py   ->  http://127.0.0.1:8050
 
 import json
 import math
+import os
 import re
 
 import dash_bootstrap_components as dbc
@@ -87,10 +88,10 @@ CHART_HEIGHT = 420
 ALL_STREETS = "All streets"
 YEAR_OPTIONS = {"both": "2023–2024", "2023": "2023", "2024": "2024"}
 
-segments = pd.read_parquet(MARTS_DIR / "dim_street_segment.parquet")
-corridors = pd.read_parquet(MARTS_DIR / "mart_street_corridors.parquet")
-hourly = pd.read_parquet(MARTS_DIR / "mart_hourly_profile.parquet")
-monthly = pd.read_parquet(MARTS_DIR / "mart_monthly_profile.parquet")
+segments = pd.read_parquet(MARTS_DIR / "dim_street_segment")
+corridors = pd.read_parquet(MARTS_DIR / "mart_street_corridors")
+hourly = pd.read_parquet(MARTS_DIR / "mart_hourly_profile")
+monthly = pd.read_parquet(MARTS_DIR / "mart_monthly_profile")
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 MONTH_NAMES = [
     "January",
@@ -1070,4 +1071,5 @@ def update_monthly(street: str, year: str, city: str):
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    # HOST=0.0.0.0 in Docker so the dashboard is reachable from the host
+    app.run(host=os.environ.get("HOST", "127.0.0.1"), debug=True)

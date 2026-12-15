@@ -1,0 +1,11 @@
+version: 2
+
+seeds:
+  - name: us_federal_holidays
+    description: >
+      US federal holidays 2023-2024 (observed dates), used to leave holidays out of DVRPC
+      hourly profiles. Names use the typographic apostrophe (’): dbt-spark's session mode
+      doesn't escape a straight apostrophe when it loads seed values.
+    columns:
+      - name: holiday_date
+        data_tests: [unique, not_null]
