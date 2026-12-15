@@ -1,4 +1,4 @@
-"""Seattle arterial traffic volumes dashboard (SDOT counts, 2023-2024).
+"""Street traffic volumes dashboard for Seattle and Philadelphia (counts from 2023-2024).
 
 Reads marts built by scripts/build_marts.py.
 Run with:  uv run python app/app.py   ->  http://127.0.0.1:8050
@@ -6,6 +6,7 @@ Run with:  uv run python app/app.py   ->  http://127.0.0.1:8050
 
 import json
 import math
+import re
 
 import dash_bootstrap_components as dbc
 import pandas as pd
@@ -29,7 +30,54 @@ VOLUME_BINS = [
     (20_000, 30_000, "20,000–30,000", "#e8601c", 3.5),
     (30_000, math.inf, "30,000 or more", "#b2182b", 4.5),
 ]
-CITY_VIEW = {"lat": 47.612, "lon": -122.335, "zoom": 10.1}
+# Per-city text and map view. Seattle: SDOT arterial counts. Philadelphia: PennDOT
+# state-road volumes (map) and DVRPC counts (hour of day).
+CITIES = {
+    "Seattle": {
+        "view": {"lat": 47.612, "lon": -122.335, "zoom": 10.1},
+        "title": "Seattle arterial traffic volumes, 2023–2024",
+        "subtitle": "Average daily vehicles on city arterials from SDOT traffic counts · Source: ",
+        "sources": [
+            (
+                "Seattle Department of Transportation",
+                "https://services.arcgis.com/ZOyb2t4B0UYuYNYH/arcgis/rest/services/2024_Arterial_Traffic_Volumes/FeatureServer",
+            )
+        ],
+        "network": "arterial",
+        "context_label": "Older count or estimate",
+        "map_note": (
+            "Each line is an arterial segment colored by its average daily traffic, from SDOT counts taken in "
+            "2023–2024. Segments whose latest count is older, or is an SDOT estimate, are hidden unless you turn "
+            "on Context. Hover a segment for its weekday volume and how many vehicles passed in its busiest "
+            "morning and evening hour."
+        ),
+        "hour_note": "Average vehicles in each hour of the day at SDOT count locations (week-long counts, both "
+        "directions combined).",
+    },
+    "Philadelphia": {
+        "view": {"lat": 39.995, "lon": -75.135, "zoom": 10.0},
+        "title": "Philadelphia traffic volumes, 2023–2024",
+        "subtitle": "Average daily vehicles on state roads (PennDOT) and hourly traffic counts (DVRPC) · Sources: ",
+        "sources": [
+            (
+                "PennDOT",
+                "https://gis.penndot.pa.gov/gis/rest/services/opendata/roadwaytraffic/MapServer",
+            ),
+            ("DVRPC", "https://www.dvrpc.org/webmaps/trafficcounts/"),
+        ],
+        "network": "state road",
+        "context_label": "Counted outside 2023–2024",
+        "map_note": (
+            "Each line is a PennDOT state-road segment (Roosevelt Blvd, Broad St, I-95 and other state routes; "
+            "city-owned streets aren't covered), colored by PennDOT's current average daily traffic, shown where "
+            "it rests on a count taken in 2023–2024. On divided roads each direction (NB, SB, EB, WB) is its own "
+            "line with its own volume. Turn on Context to see segments counted in other years."
+        ),
+        "hour_note": "Average vehicles in each hour of the day at DVRPC count locations (counts of usually 2 "
+        "weekdays, both directions combined), which cover city streets as well as state roads.",
+    },
+}
+DEFAULT_CITY = "Seattle"
 MAP_HEIGHT, MAP_WIDTH_EST = 620, 1100  # px, for fitting the view to a street
 ALL_STREETS = "All streets"
 YEAR_OPTIONS = {"both": "2023–2024", "2023": "2023", "2024": "2024"}
@@ -42,9 +90,13 @@ hourly = pd.read_parquet(MARTS_DIR / "mart_hourly_profile.parquet")
 segments["lines"] = segments["paths"].map(
     lambda pieces: [path for piece in pieces for path in json.loads(piece)]
 )
-recent = segments[segments["is_recent_count"]]
-STREET_OPTIONS = [ALL_STREETS, *sorted(recent["street_name"].unique())]
-HOURLY_STREETS = [ALL_STREETS, *sorted(hourly["street_name"].dropna().unique())]
+STREET_OPTIONS = {
+    city: [ALL_STREETS, *sorted(g.loc[g["is_recent_count"], "street_name"].unique())]
+    for city, g in segments.groupby("city")
+}
+HOURLY_STREETS = {
+    city: [ALL_STREETS, *sorted(g["street_name"].dropna().unique())] for city, g in hourly.groupby("city")
+}
 
 
 def volume_color(adt: float) -> str:
@@ -90,7 +142,7 @@ def fit_view(df: pd.DataFrame) -> dict:
     lon_span = max(max(lons) - min(lons), 0.004)
     lat_span = max(max(lats) - min(lats), 0.003)
     # Web Mercator in MapLibre: 512px per 360 degrees at zoom 0; latitude stretched by 1/cos(lat)
-    stretch = 1 / math.cos(math.radians(47.6))
+    stretch = 1 / math.cos(math.radians((min(lats) + max(lats)) / 2))
     zoom_lon = math.log2(MAP_WIDTH_EST * 360 / (512 * lon_span))
     zoom_lat = math.log2(MAP_HEIGHT * 360 / (512 * lat_span * stretch))
     return {
@@ -104,7 +156,29 @@ def year_filter(df: pd.DataFrame, year: str) -> pd.DataFrame:
     return df if year == "both" else df[df["count_year"] == int(year)]
 
 
-def street_map(shown: pd.DataFrame, context: pd.DataFrame | None, street: str) -> go.Figure:
+def hover_text(r: pd.Series) -> str:
+    """Hover lines for one segment; measures a city doesn't publish are left out."""
+    date = pd.to_datetime(r["count_date"])
+    lines = [f"<b>{r['street_name']}</b>", f"Daily volume: {fmt_int(r['adt'])}"]
+    if pd.notna(r["awdt"]):
+        lines.append(f"Weekday volume: {fmt_int(r['awdt'])}")
+    if pd.notna(r["am_peak_volume"]):
+        lines.append(f"Busiest morning hour: {peak_label(r['am_peak_volume'], r['adt'])}")
+    if pd.notna(r["pm_peak_volume"]):
+        lines.append(f"Busiest evening hour: {peak_label(r['pm_peak_volume'], r['adt'])}")
+    when = f"{date:%b %d, %Y}" if pd.notna(date) else "date unknown"
+    if r["city"] == "Philadelphia":
+        lines.append(f"PennDOT estimate based on a count from {when}")
+    elif r["is_recent_count"]:
+        lines.append(f"Counted · {when}")
+    elif r["volume_source"] == "Estimate":
+        lines.append(f"SDOT estimate · {when}")
+    else:
+        lines.append(f"Older count, outside 2023–2024 · {when}")
+    return "<br>".join(lines)
+
+
+def street_map(shown: pd.DataFrame, context: pd.DataFrame | None, street: str, city: str) -> go.Figure:
     fig = go.Figure()
     dim = street != ALL_STREETS
 
@@ -116,7 +190,7 @@ def street_map(shown: pd.DataFrame, context: pd.DataFrame | None, street: str) -
                 lat=lats,
                 mode="lines",
                 line={"color": CONTEXT_GRAY, "width": 1.5},
-                name="Older count or estimate",
+                name=CITIES[city]["context_label"],
                 hoverinfo="skip",
             )
         )
@@ -144,51 +218,19 @@ def street_map(shown: pd.DataFrame, context: pd.DataFrame | None, street: str) -
 
     pts = hover_points(pd.concat([shown, context]) if context is not None else shown)
     if not pts.empty:
-        pts["volume_label"] = pts["adt"].map(fmt_int)
-        pts["weekday_label"] = pts["awdt"].map(fmt_int)
-        pts["am_label"] = [peak_label(v, d) for v, d in zip(pts["am_peak_volume"], pts["adt"], strict=True)]
-        pts["pm_label"] = [peak_label(v, d) for v, d in zip(pts["pm_peak_volume"], pts["adt"], strict=True)]
-        pts["date_label"] = pd.to_datetime(pts["count_date"]).dt.strftime("%b %d, %Y")
-        pts["source_label"] = pts.apply(
-            lambda r: (
-                "Counted"
-                if r["is_recent_count"]
-                else (
-                    "SDOT estimate" if r["volume_source"] == "Estimate" else "Older count, outside 2023–2024"
-                )
-            ),
-            axis=1,
-        )
         fig.add_trace(
             go.Scattermap(
                 lon=pts["lon"],
                 lat=pts["lat"],
                 mode="markers",
                 marker={"size": 16, "color": "rgba(0,0,0,0)"},  # invisible hover target
-                customdata=pts[
-                    [
-                        "street_name",
-                        "volume_label",
-                        "weekday_label",
-                        "am_label",
-                        "pm_label",
-                        "date_label",
-                        "source_label",
-                    ]
-                ],
-                hovertemplate=(
-                    "<b>%{customdata[0]}</b><br>"
-                    "Daily volume: %{customdata[1]}<br>"
-                    "Weekday volume: %{customdata[2]}<br>"
-                    "Busiest morning hour: %{customdata[3]}<br>"
-                    "Busiest evening hour: %{customdata[4]}<br>"
-                    "%{customdata[6]} · %{customdata[5]}<extra></extra>"
-                ),
+                hovertext=pts.apply(hover_text, axis=1),
+                hovertemplate="%{hovertext}<extra></extra>",
                 showlegend=False,
             )
         )
 
-    view = CITY_VIEW
+    view = CITIES[city]["view"]
     if dim and not shown[shown["street_name"] == street].empty:
         view = fit_view(shown[shown["street_name"] == street])
     fig.update_layout(
@@ -206,7 +248,7 @@ def street_map(shown: pd.DataFrame, context: pd.DataFrame | None, street: str) -
             "bgcolor": "rgba(255,255,255,0.9)",
             "font": {"color": TEXT_PRIMARY},
         },
-        uirevision=street,  # keep the user's pan/zoom unless the street changes
+        uirevision=f"{city}|{street}",  # keep the user's pan/zoom unless the city or street changes
     )
     return fig
 
@@ -224,8 +266,9 @@ def hour_label(h: int) -> str:
 HOUR_LABELS = [hour_label(h) for h in range(24)]
 
 
-def hourly_chart(street: str, year: str) -> tuple[go.Figure, str, list]:
-    h = hourly if year == "both" else hourly[hourly["count_year"] == int(year)]
+def hourly_chart(street: str, year: str, city: str) -> tuple[go.Figure, str, list]:
+    h = hourly[hourly["city"] == city]
+    h = h if year == "both" else h[h["count_year"] == int(year)]
     if street != ALL_STREETS:
         h = h[h["street_name"] == street]
     fig = go.Figure()
@@ -290,6 +333,7 @@ def hourly_chart(street: str, year: str) -> tuple[go.Figure, str, list]:
         )
 
     locations = h["location_key"].nunique()
+    weekend_locations = h.loc[h["day_type"] == "Weekend", "location_key"].nunique()
     days = h[h["hour"] == 0]["days"].sum()
     parts = []
     for day_type in DAY_TYPE_COLORS:
@@ -308,6 +352,10 @@ def hourly_chart(street: str, year: str) -> tuple[go.Figure, str, list]:
         f"{'; '.join(parts)}, at {where}. Average of {locations:,} count "
         f"location{'s' if locations != 1 else ''} and {days:,} counted days (holidays excluded)."
     )
+    if 0 < weekend_locations < locations / 2:
+        summary += (
+            f" Only {weekend_locations:,} of them include weekend days, so the weekend line is rougher."
+        )
     rows = [
         {
             "hour": hour_label(int(x)),
@@ -333,8 +381,9 @@ def kpi(label: str, value: str, note: str = "") -> dbc.Col:
     )
 
 
-def corridor_chart(year: str, street: str) -> tuple[go.Figure, list]:
-    c = corridors if year == "both" else corridors[corridors["count_year"] == int(year)]
+def corridor_chart(year: str, street: str, city: str) -> tuple[go.Figure, list]:
+    c = corridors[corridors["city"] == city]
+    c = c if year == "both" else c[c["count_year"] == int(year)]
     top = (
         c.groupby("street_name", as_index=False)[["miles", "adt_x_miles", "segments"]]
         .sum()
@@ -379,29 +428,27 @@ def corridor_chart(year: str, street: str) -> tuple[go.Figure, list]:
     return fig, rows
 
 
-app = Dash(__name__, external_stylesheets=[dbc.themes.FLATLY], title="Seattle Traffic Volumes")
+app = Dash(__name__, external_stylesheets=[dbc.themes.FLATLY], title="City Traffic Volumes")
 
 app.layout = dbc.Container(
     [
-        html.H2("Seattle arterial traffic volumes, 2023–2024", className="mt-4 mb-1"),
-        html.P(
-            [
-                "Average daily vehicles on city arterials from SDOT traffic counts · Source: ",
-                html.A(
-                    "Seattle Department of Transportation",
-                    href="https://services.arcgis.com/ZOyb2t4B0UYuYNYH/arcgis/rest/services/2024_Arterial_Traffic_Volumes/FeatureServer",
-                ),
-            ],
-            style={"color": TEXT_SECONDARY},
-        ),
+        html.H2(id="title", className="mt-4 mb-1"),
+        html.P(id="subtitle", style={"color": TEXT_SECONDARY}),
         dbc.Row(
             [
                 dbc.Col(
                     [
-                        dbc.Label("Street"),
-                        dcc.Dropdown(STREET_OPTIONS, ALL_STREETS, id="street", clearable=False),
+                        dbc.Label("City"),
+                        dcc.Dropdown(list(CITIES), DEFAULT_CITY, id="city", clearable=False),
                     ],
-                    md=5,
+                    md=2,
+                ),
+                dbc.Col(
+                    [
+                        dbc.Label("Street"),
+                        dcc.Dropdown(STREET_OPTIONS[DEFAULT_CITY], ALL_STREETS, id="street", clearable=False),
+                    ],
+                    md=4,
                 ),
                 dbc.Col(
                     [
@@ -413,14 +460,14 @@ app.layout = dbc.Container(
                             clearable=False,
                         ),
                     ],
-                    md=3,
+                    md=2,
                 ),
                 dbc.Col(
                     [
                         dbc.Label("Context"),
                         dbc.Checklist(
                             options=[
-                                {"label": "Show older counts and estimates in gray", "value": "context"}
+                                {"label": "Show other counts and estimates in gray", "value": "context"}
                             ],
                             value=[],
                             id="context",
@@ -435,23 +482,19 @@ app.layout = dbc.Container(
         dbc.Row(id="kpis", className="mb-3"),
         dcc.Graph(id="street-map", config={"displayModeBar": False, "scrollZoom": True}),
         html.P(
-            "Each line is an arterial segment colored by its average daily traffic, from SDOT counts taken in "
-            "2023–2024. Segments whose latest count is older, or is an SDOT estimate, are hidden unless you turn on "
-            "Context. Hover a segment for its weekday volume and how many vehicles passed in its busiest morning and evening hour.",
+            id="map-note",
             style={"color": TEXT_SECONDARY, "fontSize": "0.85rem"},
             className="mt-2 mb-4",
         ),
         html.H5("Traffic by hour of day"),
-        html.P(
-            "Average vehicles in each hour of the day at SDOT count locations (week-long counts, both "
-            "directions combined). Pick a street to see its own pattern; it follows the street chosen above.",
-            style={"color": TEXT_SECONDARY},
-        ),
+        html.P(id="hour-note", style={"color": TEXT_SECONDARY}),
         dbc.Row(
             dbc.Col(
                 [
                     dbc.Label("Street"),
-                    dcc.Dropdown(HOURLY_STREETS, ALL_STREETS, id="hour-street", clearable=False),
+                    dcc.Dropdown(
+                        HOURLY_STREETS[DEFAULT_CITY], ALL_STREETS, id="hour-street", clearable=False
+                    ),
                 ],
                 md=5,
             ),
@@ -559,18 +602,40 @@ app.layout = dbc.Container(
 
 
 @app.callback(
+    Output("title", "children"),
+    Output("subtitle", "children"),
+    Output("map-note", "children"),
+    Output("hour-note", "children"),
+    Output("street", "options"),
+    Output("street", "value"),
+    Input("city", "value"),
+)
+def switch_city(city: str):
+    c = CITIES[city]
+    links = []
+    for i, (label, href) in enumerate(c["sources"]):
+        links += ([", "] if i else []) + [html.A(label, href=href)]
+    hour_note = c["hour_note"] + " Pick a street to see its own pattern; it follows the street chosen above."
+    return c["title"], [c["subtitle"], *links], c["map_note"], hour_note, STREET_OPTIONS[city], ALL_STREETS
+
+
+@app.callback(
     Output("kpis", "children"),
     Output("street-map", "figure"),
     Output("corridor-chart", "figure"),
     Output("corridor-table", "data"),
     Output("segment-table", "data"),
+    Input("city", "value"),
     Input("street", "value"),
     Input("year", "value"),
     Input("context", "value"),
 )
-def update(street: str, year: str, context: list[str]):
-    shown = year_filter(recent, year)
-    ctx = segments[~segments["is_recent_count"]] if "context" in context else None
+def update(city: str, street: str, year: str, context: list[str]):
+    in_city = segments[segments["city"] == city]
+    if street not in STREET_OPTIONS[city]:  # mid-switch: the old city's street
+        street = ALL_STREETS
+    shown = year_filter(in_city[in_city["is_recent_count"]], year)
+    ctx = in_city[~in_city["is_recent_count"]] if "context" in context else None
 
     focus = shown if street == ALL_STREETS else shown[shown["street_name"] == street]
     busiest = focus.loc[focus["adt"].idxmax()] if not focus.empty else None
@@ -579,7 +644,7 @@ def update(street: str, year: str, context: list[str]):
         kpi(
             "Segments counted",
             f"{len(focus):,}",
-            f"{focus['length_mi'].sum():,.1f} miles of arterial, {scope}",
+            f"{focus['length_mi'].sum():,.1f} miles of {CITIES[city]['network']}, {scope}",
         ),
         kpi(
             "Median daily volume",
@@ -595,8 +660,8 @@ def update(street: str, year: str, context: list[str]):
         ),
     ]
 
-    fig_map = street_map(shown, ctx, street)
-    fig_corridors, corridor_rows = corridor_chart(year, street)
+    fig_map = street_map(shown, ctx, street, city)
+    fig_corridors, corridor_rows = corridor_chart(year, street, city)
     table = (
         focus.sort_values("adt", ascending=False)
         .assign(count_date=lambda d: pd.to_datetime(d["count_date"]).dt.strftime("%Y-%m-%d"))[
@@ -607,10 +672,24 @@ def update(street: str, year: str, context: list[str]):
     return kpis, fig_map, fig_corridors, corridor_rows, table
 
 
-@app.callback(Output("hour-street", "value"), Input("street", "value"))
-def follow_map_street(street: str) -> str:
-    # The hour chart follows the street picked for the map, when it has hourly counts
-    return street if street in HOURLY_STREETS else ALL_STREETS
+def hourly_street_for(street: str, city: str) -> str:
+    """The hour chart follows the map's street when it has hourly counts. Map names
+    can carry a travel direction ('Roosevelt Blvd NB'); hourly counts combine both."""
+    options = HOURLY_STREETS[city]
+    for name in (street, re.sub(r" (NB|SB|EB|WB)$", "", street)):
+        if name in options:
+            return name
+    return ALL_STREETS
+
+
+@app.callback(
+    Output("hour-street", "options"),
+    Output("hour-street", "value"),
+    Input("city", "value"),
+    Input("street", "value"),
+)
+def follow_map_street(city: str, street: str):
+    return HOURLY_STREETS[city], hourly_street_for(street, city)
 
 
 @app.callback(
@@ -619,9 +698,12 @@ def follow_map_street(street: str) -> str:
     Output("hourly-table", "data"),
     Input("hour-street", "value"),
     Input("year", "value"),
+    Input("city", "value"),
 )
-def update_hourly(street: str, year: str):
-    return hourly_chart(street, year)
+def update_hourly(street: str, year: str, city: str):
+    if street not in HOURLY_STREETS[city]:
+        street = ALL_STREETS
+    return hourly_chart(street, year, city)
 
 
 if __name__ == "__main__":
