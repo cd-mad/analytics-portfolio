@@ -52,5 +52,7 @@ combined as (
 
 select
     *,
+    -- the calendar date of this day of the study week (rows carry only the day of week)
+    date_add(study_date, cast(pmod(day_of_week - dayofweek(study_date), 7) as int)) as count_day,
     sum(vehicles) over (partition by location_key, study_date, day_of_week) as day_total
 from combined

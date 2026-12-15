@@ -77,7 +77,8 @@ CITIES = {
             'line with its own volume. Turn on "Show other counts and estimates" to see segments counted in other years.'
         ),
         "hour_note": "Average vehicles in each hour of the day at DVRPC count locations (counts of usually 2 "
-        "weekdays, both directions combined), which cover city streets as well as state roads.",
+        "weekdays, both directions combined), which cover city streets as well as state roads. Most locations "
+        "were counted in spring, so these profiles lean toward spring traffic.",
     },
 }
 DEFAULT_CITY = "Seattle"
@@ -89,6 +90,25 @@ YEAR_OPTIONS = {"both": "2023–2024", "2023": "2023", "2024": "2024"}
 segments = pd.read_parquet(MARTS_DIR / "dim_street_segment.parquet")
 corridors = pd.read_parquet(MARTS_DIR / "mart_street_corridors.parquet")
 hourly = pd.read_parquet(MARTS_DIR / "mart_hourly_profile.parquet")
+monthly = pd.read_parquet(MARTS_DIR / "mart_monthly_profile.parquet")
+MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+MONTH_NAMES = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+]
+# A location-year counts toward the seasonal pattern only when it was counted in
+# most months; otherwise a month's level would reflect which places were counted.
+YEAR_ROUND_MIN_MONTHS = 10
 
 # Each segment's geometry: list of line pieces, each a list of [lon, lat] paths
 segments["lines"] = segments["paths"].map(
@@ -100,6 +120,18 @@ STREET_OPTIONS = {
 }
 HOURLY_STREETS = {
     city: [ALL_STREETS, *sorted(g["street_name"].dropna().unique())] for city, g in hourly.groupby("city")
+}
+
+
+def year_round(df: pd.DataFrame) -> pd.DataFrame:
+    """Rows of location-years counted in at least YEAR_ROUND_MIN_MONTHS months."""
+    months = df.groupby(["location_key", "count_year"])["month"].transform("nunique")
+    return df[months >= YEAR_ROUND_MIN_MONTHS]
+
+
+MONTH_STREETS = {
+    city: [ALL_STREETS, *sorted(year_round(g)["street_name"].dropna().unique())]
+    for city, g in monthly.groupby("city")
 }
 
 
@@ -406,6 +438,117 @@ def volume_key(city: str, show_context: bool) -> list:
     return [html.Span("Vehicles per day", className="key-title"), *items]
 
 
+def month_axis_figure(height: int = 340) -> go.Figure:
+    fig = go.Figure()
+    fig.update_layout(
+        template="plotly_white",
+        height=height,
+        margin={"l": 0, "r": 8, "t": 16, "b": 0},
+        font=FONT,
+        hoverlabel=HOVER,
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        showlegend=False,
+        xaxis={
+            "type": "category",
+            "categoryorder": "array",
+            "categoryarray": MONTHS,
+            "showgrid": False,
+            "title": None,
+        },
+    )
+    return fig
+
+
+def monthly_chart(street: str, year: str, city: str) -> tuple[go.Figure, str, list]:
+    m = monthly[monthly["city"] == city]
+    m = m if year == "both" else m[m["count_year"] == int(year)]
+    rounded = year_round(m)
+    if rounded.empty:
+        return seasonal_bias_note(m, city)
+    if street != ALL_STREETS:
+        rounded = rounded[rounded["street_name"] == street]
+
+    # Seasonal index: each location-year's month relative to its own average month
+    # (100 = typical), then averaged over locations so busy streets don't dominate.
+    base = rounded.groupby(["location_key", "count_year"])["avg_daily_vehicles"].transform("mean")
+    rounded = rounded.assign(index=rounded["avg_daily_vehicles"] / base * 100)
+    by_month = (
+        rounded.groupby("month")
+        .agg(
+            index=("index", "mean"),
+            vehicles=("avg_daily_vehicles", "mean"),
+            locations=("location_key", "nunique"),
+        )
+        .reindex(range(1, 13))
+    )
+    fig = month_axis_figure()
+    fig.add_hline(y=100, line={"color": "#9aa5b1", "width": 1, "dash": "dot"})
+    fig.add_trace(
+        go.Scatter(
+            x=MONTHS,
+            y=by_month["index"],
+            mode="lines+markers",
+            line={"color": DAY_TYPE_COLORS["Weekday"], "width": 2},
+            marker={"size": 8, "color": DAY_TYPE_COLORS["Weekday"], "line": {"color": "#ffffff", "width": 2}},
+            customdata=by_month[["vehicles"]].to_numpy(),
+            hovertemplate="<b>%{x}</b><br>%{y:.0f}% of a typical month<br>"
+            "%{customdata[0]:,.0f} vehicles per day on average<extra></extra>",
+        )
+    )
+    lo, hi = by_month["index"].min(), by_month["index"].max()
+    pad = max(4, (hi - lo) * 0.25)
+    fig.update_yaxes(
+        range=[min(lo, 100) - pad, max(hi, 100) + pad],
+        gridcolor=GRID,
+        ticksuffix="%",
+        title={"text": "Share of a typical month", "font": {"color": TEXT_SECONDARY}},
+    )
+
+    busiest, quietest = int(by_month["index"].idxmax()), int(by_month["index"].idxmin())
+    locations = rounded["location_key"].nunique()
+    where = (
+        f"{locations} year-round count locations"
+        if street == ALL_STREETS
+        else f"{street} ({locations} year-round count location{'s' if locations != 1 else ''})"
+    )
+    summary = (
+        f"Traffic is highest in {MONTH_NAMES[busiest - 1]}, {by_month['index'].max() - 100:+.0f}% compared "
+        f"with a typical month, and lowest in {MONTH_NAMES[quietest - 1]}, "
+        f"{by_month['index'].min() - 100:+.0f}%, across {where}."
+    )
+    rows = [
+        {"month": MONTH_NAMES[i - 1], "index": round(r["index"], 1), "vehicles": round(r["vehicles"])}
+        for i, r in by_month.iterrows()
+        if pd.notna(r["index"])
+    ]
+    return fig, summary, rows
+
+
+def seasonal_bias_note(m: pd.DataFrame, city: str) -> tuple[None, str, list]:
+    """No year-round counts: explain, in words, why there's no monthly pattern and how the
+    timing of the counts can bias the rest of the page."""
+    # A count that runs past the end of a month goes to the month holding most of its days
+    main_month = m.sort_values("days", ascending=False).drop_duplicates(["location_key", "count_year"])
+    per_month = main_month["month"].value_counts().reindex(range(1, 13), fill_value=0)
+    total = int(per_month.sum())
+    if total == 0:
+        return None, f"There are no {city} counts for this year.", []
+    top = int(per_month.idxmax())
+    spring = int(per_month.loc[[3, 4, 5, 6]].sum())
+    summer_winter = int(per_month.loc[[7, 8, 12, 1]].sum())
+    summary = (
+        f"There's no monthly pattern to show for {city}, because almost every location was counted once, "
+        f"usually for one or two full days. The counts also bunch up in spring: {per_month[top]} of {total} "
+        f"were taken in {MONTH_NAMES[top - 1]} and {spring} in March through June, but only {summer_winter} in "
+        "July, August, December and January combined. So the hour-of-day profiles mostly describe spring "
+        "weekdays, and summer and holiday-season traffic is barely represented. Comparing two streets can be "
+        "off as well if one was counted in May and the other in November. The daily volumes on the map are "
+        "less affected: PennDOT converts its counts to an annual average."
+    )
+    return None, summary, []
+
+
 def short_label(name: str, limit: int = 26) -> str:
     """Axis label for long multi-street names; the hover keeps the full name."""
     return name if len(name) <= limit else name[: limit - 1].rstrip(" ,") + "…"
@@ -651,6 +794,51 @@ app.layout = html.Div(
                     className="pair",
                 ),
                 section(
+                    "Traffic by month",
+                    html.Div(
+                        [
+                            html.Label("Street", className="control-label", htmlFor="month-street"),
+                            dcc.Dropdown(
+                                MONTH_STREETS[DEFAULT_CITY], ALL_STREETS, id="month-street", clearable=False
+                            ),
+                        ],
+                        id="month-street-wrap",
+                        className="control inline-control",
+                    ),
+                    html.P(id="monthly-summary", className="summary"),
+                    html.Div(
+                        [
+                            dcc.Graph(id="monthly-chart", config={"displayModeBar": False}),
+                            html.Details(
+                                [
+                                    html.Summary("Table view"),
+                                    dash_table.DataTable(
+                                        id="monthly-table",
+                                        style_cell={
+                                            "fontFamily": FONT["family"],
+                                            "textAlign": "left",
+                                            "padding": "8px 12px",
+                                            "border": "none",
+                                        },
+                                        style_header={
+                                            "fontWeight": 600,
+                                            "borderBottom": "1px solid var(--rule)",
+                                            "background": "transparent",
+                                        },
+                                        style_data={
+                                            "borderBottom": "1px solid var(--rule)",
+                                            "background": "transparent",
+                                        },
+                                    ),
+                                ]
+                            ),
+                        ],
+                        id="monthly-body",
+                    ),
+                    description=html.P(id="month-note", className="description"),
+                    className="section-month",
+                ),
+                section(
                     "Counted segments",
                     dash_table.DataTable(
                         id="segment-table",
@@ -826,6 +1014,59 @@ def update_hourly(street: str, year: str, city: str):
     if street not in HOURLY_STREETS[city]:
         street = ALL_STREETS
     return hourly_chart(street, year, city)
+
+
+MONTH_NOTES = {
+    "Seattle": "How each month's traffic compares with a typical month, at the SDOT locations "
+    "counted for a week every month (about 20 arterials and bridges). Each location is compared with its own average, so "
+    "busy and quiet streets weigh the same. Pick one of those streets to see its pattern.",
+    "Philadelphia": "A seasonal pattern needs the same places counted across the year. Philadelphia's "
+    "counts don't allow that.",
+}
+TABLE_COLUMNS = [
+    {"name": "Month", "id": "month"},
+    {"name": "Share of a typical month (%)", "id": "index", "type": "numeric"},
+    {
+        "name": "Avg vehicles per day",
+        "id": "vehicles",
+        "type": "numeric",
+        "format": dash_table.Format.Format(group=","),
+    },
+]
+
+
+@app.callback(
+    Output("month-street", "options"),
+    Output("month-street", "value"),
+    Output("month-street-wrap", "style"),
+    Output("month-note", "children"),
+    Input("city", "value"),
+    Input("street", "value"),
+)
+def follow_map_street_monthly(city: str, street: str):
+    options = MONTH_STREETS.get(city, [ALL_STREETS])
+    value = next((n for n in (street, re.sub(r" (NB|SB|EB|WB)$", "", street)) if n in options), ALL_STREETS)
+    hidden = {"display": "none"} if len(options) == 1 else {}
+    return options, value, hidden, MONTH_NOTES[city]
+
+
+@app.callback(
+    Output("monthly-chart", "figure"),
+    Output("monthly-summary", "children"),
+    Output("monthly-table", "data"),
+    Output("monthly-table", "columns"),
+    Output("monthly-body", "style"),
+    Input("month-street", "value"),
+    Input("year", "value"),
+    Input("city", "value"),
+)
+def update_monthly(street: str, year: str, city: str):
+    if street not in MONTH_STREETS.get(city, [ALL_STREETS]):
+        street = ALL_STREETS
+    fig, summary, rows = monthly_chart(street, year, city)
+    if fig is None:  # no year-round counts: the summary explains why
+        return go.Figure(), summary, [], TABLE_COLUMNS, {"display": "none"}
+    return fig, summary, rows, TABLE_COLUMNS, {}
 
 
 if __name__ == "__main__":

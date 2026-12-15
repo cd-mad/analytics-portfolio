@@ -30,6 +30,7 @@ sql/intermediate  int_segment_latest_count       Seattle: most recent count per 
 sql/marts         dim_street_segment             one row per city segment: volumes, count date, geometry
                   mart_street_corridors          per city, street and count year: length-weighted sums
                   mart_hourly_profile            per city, location, year, weekday/weekend, hour: avg vehicles
+                  mart_monthly_profile           per city, location, year, month: avg daily vehicles
         │
         ▼
 app/app.py  (Dash: city switch, street map, traffic by hour, busiest streets, segment table)
@@ -73,6 +74,11 @@ app/app.py  (Dash: city switch, street map, traffic by hour, busiest streets, se
   N/S prefixes (`n 34th st`). `normalize_philly_street` brings both to one form so a street
   picked on the map finds its hourly counts. About half of the DVRPC streets are also on the
   PennDOT map; DVRPC has no 2023–2024 counts on Roosevelt Blvd or Broad St.
+- **No monthly pattern, and a spring tilt:** almost every DVRPC location was counted once,
+  for a day or two, and most counts were taken March–June (271 of 625 in May; 21 in July,
+  August, December and January combined). The app explains this instead of drawing a monthly
+  chart. The hour-of-day profiles mostly describe spring weekdays. PennDOT's map volumes are
+  annual averages, so they're less affected.
 
 ### Both cities
 
@@ -81,6 +87,10 @@ app/app.py  (Dash: city switch, street map, traffic by hour, busiest streets, se
 - **Holidays** are left out of the hourly profiles (SDOT flags them; for DVRPC a seed of US
   federal holidays does). Street and citywide profiles average the count locations, so each
   location counts the same.
+- **Traffic by month** (Seattle) uses only location-years counted in at least 10 months
+  (about 20 locations SDOT counts for a week every month). Each month is shown relative to
+  that location's own average month, then averaged, so a month's level never reflects which
+  places happened to be counted then. The rest of SDOT's locations are counted once.
 - **Peak-hour volumes** (`am_peak_volume`, `pm_peak_volume`, Seattle only) are the number of
   vehicles in the busiest morning and evening hour, not times of day.
 - **Busiest streets** are weighted by segment length, so one short, busy stretch doesn't

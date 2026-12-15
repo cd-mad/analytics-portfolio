@@ -50,6 +50,7 @@ select
     c.street_name,
     c.study_date,
     c.count_year,
+    c.count_day,
     c.day_of_week,
     c.day_type,
     hol.holiday_date is not null                             as is_holiday,

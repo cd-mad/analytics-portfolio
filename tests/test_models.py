@@ -132,6 +132,27 @@ def test_location_hourly_counts_each_vehicle_once(spark):
     ]
 
 
+def test_location_hourly_dates_each_day_of_a_study_week(spark):
+    # A week-long study starting Thursday 2024-02-29 runs into March; rows carry only a
+    # day of week (1 = Sunday), so the calendar date must be rebuilt for the monthly view.
+    spark.createDataFrame(
+        [(1, "A ST", "A ST", "A St", "TOTAL", "VOLUME COUNT", dt.date(2024, 2, 29), 2024)],
+        "study_id int, location_key string, location_name string, street_name string, "
+        "flow_direction string, study_type string, study_date date, count_year int",
+    ).createOrReplaceTempView("stg_sdot_traffic_studies")
+    spark.createDataFrame(
+        [(1, dow, "Weekday", False, 8, 10) for dow in range(1, 8)],
+        "study_id int, day_of_week int, day_type string, is_holiday boolean, hour int, vehicles int",
+    ).createOrReplaceTempView("stg_sdot_study_hourly")
+
+    result = run_sql(spark, SQL_DIR / "intermediate" / "int_seattle_location_hourly.sql")
+
+    days = {r.day_of_week: r.count_day for r in result.collect()}
+    assert days[5] == dt.date(2024, 2, 29)  # Thursday: the start date itself
+    assert days[1] == dt.date(2024, 3, 3)  # Sunday
+    assert days[4] == dt.date(2024, 3, 6)  # Wednesday, the last day of the week
+
+
 def test_philly_street_names_match_across_sources(spark):
     names = {
         "THIRTYFOURTH ST": "34th St",  # PennDOT spells numbered streets out
