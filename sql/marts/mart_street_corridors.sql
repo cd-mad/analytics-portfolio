@@ -8,7 +8,7 @@ select
     sum(length_mi)                   as miles,
     sum(adt * length_mi)             as adt_x_miles,
     max(adt)                         as max_adt,
-    max(pm_peak_hour)                as max_pm_peak_hour
+    max(pm_peak_volume)              as max_pm_peak_volume
 from dim_street_segment
 where is_recent_count
 group by street_name, count_year

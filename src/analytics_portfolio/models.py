@@ -13,6 +13,7 @@ import re
 from graphlib import TopologicalSorter
 from pathlib import Path
 
+import pyarrow.parquet as pq
 from pyspark.sql import SparkSession
 
 from analytics_portfolio.config import MARTS_DIR, SEEDS_DIR, SQL_DIR
@@ -64,10 +65,11 @@ def build_all(spark: SparkSession, marts_dir: Path = MARTS_DIR) -> None:
         df = run_sql(spark, path)
         df.createOrReplaceTempView(name)
         if layer == "marts":
-            # Collected to pandas and written with pyarrow: marts are small, and
-            # Spark's df.write needs Hadoop's winutils.exe on Windows.
-            pdf = df.toPandas()
-            pdf.to_parquet(marts_dir / f"{name}.parquet", index=False)
-            print(f"{layer:<13}{name}: {len(pdf):,} rows written")
+            # Collected as Arrow and written with pyarrow: marts are small, and
+            # Spark's df.write needs Hadoop's winutils.exe on Windows. Arrow keeps
+            # Spark's types (dates, nullable ints) that a pandas hop would turn into floats.
+            table = df.toArrow()
+            pq.write_table(table, marts_dir / f"{name}.parquet")
+            print(f"{layer:<13}{name}: {table.num_rows:,} rows written")
         else:
             print(f"{layer:<13}{name}")

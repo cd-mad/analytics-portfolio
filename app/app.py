@@ -16,15 +16,16 @@ from analytics_portfolio.config import MARTS_DIR
 
 TEXT_PRIMARY, TEXT_SECONDARY, GRID = "#191919", "#666666", "#e6e6e6"
 CONTEXT_GRAY = "#b4b4b4"
-BAR_COLOR = "#257de0"
-# Sequential blue ramp (light -> dark = low -> high volume). Ordinal on a light
-# surface, so it starts no lighter than step 250 to stay visible against the map.
+# Traffic-map ramp, green (light traffic) -> red (heavy). The middle steps are
+# amber/orange rather than pale yellow so they stay visible on the light basemap.
+# Green and red are hard to tell apart with red-green color blindness, so line
+# width grows with volume as a second cue, and hover/tables give exact values.
 VOLUME_BINS = [
-    (0, 5_000, "Under 5,000", "#84b9f3", 2.0),
-    (5_000, 10_000, "5,000–10,000", "#519ced", 2.5),
-    (10_000, 20_000, "10,000–20,000", "#257de0", 3.0),
-    (20_000, 30_000, "20,000–30,000", "#1b64be", 3.5),
-    (30_000, math.inf, "30,000 or more", "#0f4a96", 4.5),
+    (0, 5_000, "Under 5,000", "#1a9641", 2.0),
+    (5_000, 10_000, "5,000–10,000", "#8cbf26", 2.5),
+    (10_000, 20_000, "10,000–20,000", "#f2b701", 3.0),
+    (20_000, 30_000, "20,000–30,000", "#e8601c", 3.5),
+    (30_000, math.inf, "30,000 or more", "#b2182b", 4.5),
 ]
 CITY_VIEW = {"lat": 47.612, "lon": -122.335, "zoom": 10.1}
 MAP_HEIGHT, MAP_WIDTH_EST = 620, 1100  # px, for fitting the view to a street
@@ -40,6 +41,10 @@ segments["lines"] = segments["paths"].map(
 )
 recent = segments[segments["is_recent_count"]]
 STREET_OPTIONS = [ALL_STREETS, *sorted(recent["street_name"].unique())]
+
+
+def volume_color(adt: float) -> str:
+    return next(color for lo, hi, _, color, _ in VOLUME_BINS if lo <= adt < hi)
 
 
 def fmt_int(v) -> str:
@@ -129,8 +134,8 @@ def street_map(shown: pd.DataFrame, context: pd.DataFrame | None, street: str) -
     if not pts.empty:
         pts["volume_label"] = pts["adt"].map(fmt_int)
         pts["weekday_label"] = pts["awdt"].map(fmt_int)
-        pts["am_label"] = pts["am_peak_hour"].map(fmt_int)
-        pts["pm_label"] = pts["pm_peak_hour"].map(fmt_int)
+        pts["am_label"] = pts["am_peak_volume"].map(fmt_int)
+        pts["pm_label"] = pts["pm_peak_volume"].map(fmt_int)
         pts["date_label"] = pd.to_datetime(pts["count_date"]).dt.strftime("%b %d, %Y")
         pts["source_label"] = pts.apply(
             lambda r: (
@@ -214,13 +219,15 @@ def corridor_chart(year: str, street: str) -> tuple[go.Figure, list]:
         .nlargest(15, "avg_adt")
         .sort_values("avg_adt")
     )
-    colors = [BAR_COLOR if street in (ALL_STREETS, s) else "#cce3fd" for s in top["street_name"]]
+    # Bars wear the map's color for their volume band, so the two views read alike
+    colors = [volume_color(v) for v in top["avg_adt"]]
+    opacity = [1.0 if street in (ALL_STREETS, s) else 0.3 for s in top["street_name"]]
     fig = go.Figure(
         go.Bar(
             x=top["avg_adt"],
             y=top["street_name"],
             orientation="h",
-            marker={"color": colors, "cornerradius": 4},
+            marker={"color": colors, "opacity": opacity, "cornerradius": 4},
             customdata=top[["miles", "segments"]],
             hovertemplate=(
                 "<b>%{y}</b><br>%{x:,.0f} vehicles/day (length-weighted)<br>"
@@ -356,8 +363,8 @@ app.layout = dbc.Container(
                     "type": "numeric",
                     "format": dash_table.Format.Format(group=","),
                 },
-                {"name": "AM peak hour", "id": "am_peak_hour", "type": "numeric"},
-                {"name": "PM peak hour", "id": "pm_peak_hour", "type": "numeric"},
+                {"name": "AM peak-hour vehicles", "id": "am_peak_volume", "type": "numeric"},
+                {"name": "PM peak-hour vehicles", "id": "pm_peak_volume", "type": "numeric"},
                 {"name": "Count date", "id": "count_date"},
                 {"name": "Miles", "id": "length_mi", "type": "numeric"},
             ],
@@ -411,7 +418,7 @@ def update(street: str, year: str, context: list[str]):
     table = (
         focus.sort_values("adt", ascending=False)
         .assign(count_date=lambda d: pd.to_datetime(d["count_date"]).dt.strftime("%Y-%m-%d"))[
-            ["street_name", "adt", "awdt", "am_peak_hour", "pm_peak_hour", "count_date", "length_mi"]
+            ["street_name", "adt", "awdt", "am_peak_volume", "pm_peak_volume", "count_date", "length_mi"]
         ]
         .to_dict("records")
     )

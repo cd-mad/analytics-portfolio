@@ -82,7 +82,6 @@ def download_year(session: requests.Session, year: int) -> int:
         {
             "fid": "Int64",
             "flowsegid": "Int64",
-            "start_date": "Int64",  # epoch milliseconds
             "adt": "Int64",
             "awdt": "Int64",
             "ampk": "Int64",
@@ -95,9 +94,11 @@ def download_year(session: requests.Session, year: int) -> int:
             "paths_json": "string",
         }
     )
+    # ArcGIS returns dates as epoch milliseconds (UTC); store a real timestamp
+    df["start_date"] = pd.to_datetime(df["start_date"], unit="ms", utc=True)
     out = OUT_DIR / f"year={year}"
     out.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(out / "data.parquet", index=False)
+    df.to_parquet(out / "data.parquet", index=False, coerce_timestamps="us")  # Spark reads ms/us, not ns
     return len(df)
 
 
