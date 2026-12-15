@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Car in side view, for the favicon. favicon.ico is rendered from this file. -->
+  <g transform="translate(0 -2.5)">
+  <path d="M14 30 L21 17 Q22.5 15 25 15 H40 Q42.5 15 44 17 L51 30 Z" fill="#257de0"/>
+  <path d="M22.5 29 L27 19.5 H31 V29 Z M34 29 V19.5 H38.5 L43.5 29 Z" fill="#ffffff"/>
+  <rect x="4" y="28" width="56" height="18" rx="7" fill="#257de0"/>
+  <circle cx="18" cy="46" r="8" fill="#1d232b"/>
+  <circle cx="46" cy="46" r="8" fill="#1d232b"/>
+  <circle cx="18" cy="46" r="3" fill="#ffffff"/>
+  <circle cx="46" cy="46" r="3" fill="#ffffff"/>
+  </g>
+</svg>
