@@ -47,6 +47,14 @@ def volume_color(adt: float) -> str:
     return next(color for lo, hi, _, color, _ in VOLUME_BINS if lo <= adt < hi)
 
 
+def peak_label(peak, daily) -> str:
+    """'3,408 vehicles (8% of the day)': cars in the single busiest hour."""
+    if pd.isna(peak):
+        return "–"
+    share = f" ({peak / daily:.0%} of the day)" if pd.notna(daily) and daily else ""
+    return f"{peak:,.0f} vehicles{share}"
+
+
 def fmt_int(v) -> str:
     return f"{v:,.0f}" if pd.notna(v) else "–"
 
@@ -134,8 +142,8 @@ def street_map(shown: pd.DataFrame, context: pd.DataFrame | None, street: str) -
     if not pts.empty:
         pts["volume_label"] = pts["adt"].map(fmt_int)
         pts["weekday_label"] = pts["awdt"].map(fmt_int)
-        pts["am_label"] = pts["am_peak_volume"].map(fmt_int)
-        pts["pm_label"] = pts["pm_peak_volume"].map(fmt_int)
+        pts["am_label"] = [peak_label(v, d) for v, d in zip(pts["am_peak_volume"], pts["adt"], strict=True)]
+        pts["pm_label"] = [peak_label(v, d) for v, d in zip(pts["pm_peak_volume"], pts["adt"], strict=True)]
         pts["date_label"] = pd.to_datetime(pts["count_date"]).dt.strftime("%b %d, %Y")
         pts["source_label"] = pts.apply(
             lambda r: (
@@ -168,7 +176,8 @@ def street_map(shown: pd.DataFrame, context: pd.DataFrame | None, street: str) -
                     "<b>%{customdata[0]}</b><br>"
                     "Daily volume: %{customdata[1]}<br>"
                     "Weekday volume: %{customdata[2]}<br>"
-                    "Peak-hour vehicles: %{customdata[3]} AM · %{customdata[4]} PM<br>"
+                    "Busiest morning hour: %{customdata[3]}<br>"
+                    "Busiest evening hour: %{customdata[4]}<br>"
                     "%{customdata[6]} · %{customdata[5]}<extra></extra>"
                 ),
                 showlegend=False,
@@ -313,7 +322,7 @@ app.layout = dbc.Container(
         html.P(
             "Each line is an arterial segment colored by its average daily traffic, from SDOT counts taken in "
             "2023–2024. Segments whose latest count is older, or is an SDOT estimate, are hidden unless you turn on "
-            "Context. Hover a segment for its weekday volume and peak hours.",
+            "Context. Hover a segment for its weekday volume and how many vehicles passed in its busiest morning and evening hour.",
             style={"color": TEXT_SECONDARY, "fontSize": "0.85rem"},
             className="mt-2 mb-4",
         ),
@@ -363,8 +372,18 @@ app.layout = dbc.Container(
                     "type": "numeric",
                     "format": dash_table.Format.Format(group=","),
                 },
-                {"name": "AM peak-hour vehicles", "id": "am_peak_volume", "type": "numeric"},
-                {"name": "PM peak-hour vehicles", "id": "pm_peak_volume", "type": "numeric"},
+                {
+                    "name": "Busiest AM hour (vehicles)",
+                    "id": "am_peak_volume",
+                    "type": "numeric",
+                    "format": dash_table.Format.Format(group=","),
+                },
+                {
+                    "name": "Busiest PM hour (vehicles)",
+                    "id": "pm_peak_volume",
+                    "type": "numeric",
+                    "format": dash_table.Format.Format(group=","),
+                },
                 {"name": "Count date", "id": "count_date"},
                 {"name": "Miles", "id": "length_mi", "type": "numeric"},
             ],
