@@ -1,12 +1,15 @@
 """dbt-style SQL model runner on Spark.
 
 Models live in sql/staging, sql/intermediate and sql/marts. A model refers to
-other models, raw views and seeds by name (`from int_station_hourly`); the run
+other models, raw views and seeds by name (`from int_segment_latest_count`); the run
 order comes from those references, not from file names. Marts are also written
 to data/marts/<name>.parquet.
 
 Seeds are small CSVs in seeds/ (lookup tables), registered as views with every
 column as a string; cast them in SQL.
+
+sql/functions/*.sql hold reusable SQL functions (like dbt macros), each a
+`create or replace temporary function ...` statement run before any model.
 """
 
 import re
@@ -53,9 +56,18 @@ def register_seeds(spark: SparkSession, seeds_dir: Path = SEEDS_DIR) -> list[str
     return names
 
 
+def register_functions(spark: SparkSession, sql_dir: Path = SQL_DIR) -> list[str]:
+    names = []
+    for path in sorted((sql_dir / "functions").glob("*.sql")):
+        spark.sql(path.read_text())
+        names.append(path.stem)
+    return names
+
+
 def build_all(spark: SparkSession, marts_dir: Path = MARTS_DIR) -> None:
     print(f"Raw views: {', '.join(register_parquet_views(spark)) or '(none - run a download script)'}")
     print(f"Seeds:     {', '.join(register_seeds(spark)) or '(none)'}")
+    print(f"Functions: {', '.join(register_functions(spark)) or '(none)'}")
 
     models = discover_models()
     marts_dir.mkdir(parents=True, exist_ok=True)

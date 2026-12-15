@@ -15,6 +15,8 @@ from dash import Dash, Input, Output, dash_table, dcc, html
 from analytics_portfolio.config import MARTS_DIR
 
 TEXT_PRIMARY, TEXT_SECONDARY, GRID = "#191919", "#666666", "#e6e6e6"
+# Categorical slots 1 and 2 of the validated palette, for weekday vs weekend
+DAY_TYPE_COLORS = {"Weekday": "#257de0", "Weekend": "#f47230"}
 CONTEXT_GRAY = "#b4b4b4"
 # Traffic-map ramp, green (light traffic) -> red (heavy). The middle steps are
 # amber/orange rather than pale yellow so they stay visible on the light basemap.
@@ -34,6 +36,7 @@ YEAR_OPTIONS = {"both": "2023–2024", "2023": "2023", "2024": "2024"}
 
 segments = pd.read_parquet(MARTS_DIR / "dim_street_segment.parquet")
 corridors = pd.read_parquet(MARTS_DIR / "mart_street_corridors.parquet")
+hourly = pd.read_parquet(MARTS_DIR / "mart_hourly_profile.parquet")
 
 # Each segment's geometry: list of line pieces, each a list of [lon, lat] paths
 segments["lines"] = segments["paths"].map(
@@ -41,6 +44,7 @@ segments["lines"] = segments["paths"].map(
 )
 recent = segments[segments["is_recent_count"]]
 STREET_OPTIONS = [ALL_STREETS, *sorted(recent["street_name"].unique())]
+HOURLY_STREETS = [ALL_STREETS, *sorted(hourly["street_name"].dropna().unique())]
 
 
 def volume_color(adt: float) -> str:
@@ -207,6 +211,117 @@ def street_map(shown: pd.DataFrame, context: pd.DataFrame | None, street: str) -
     return fig
 
 
+def hour_label(h: int) -> str:
+    """0 -> '12–1 AM', 11 -> '11 AM–12 PM', 23 -> '11 PM–12 AM'."""
+
+    def clock(x: int) -> tuple[int, str]:
+        return (x % 12 or 12, "AM" if x % 24 < 12 else "PM")
+
+    (a, pa), (b, pb) = clock(h), clock(h + 1)
+    return f"{a}–{b} {pb}" if pa == pb else f"{a} {pa}–{b} {pb}"
+
+
+HOUR_LABELS = [hour_label(h) for h in range(24)]
+
+
+def hourly_chart(street: str, year: str) -> tuple[go.Figure, str, list]:
+    h = hourly if year == "both" else hourly[hourly["count_year"] == int(year)]
+    if street != ALL_STREETS:
+        h = h[h["street_name"] == street]
+    fig = go.Figure()
+    fig.update_layout(
+        template="plotly_white",
+        height=380,
+        margin={"l": 10, "r": 10, "t": 30, "b": 10},
+        font={"color": TEXT_PRIMARY, "family": "system-ui, sans-serif"},
+        hovermode="x unified",
+        legend={"orientation": "h", "x": 0, "y": 1.12, "font": {"color": TEXT_PRIMARY}},
+        # Categorical hour axis so the unified hover header reads '4–5 PM';
+        # ticks every 3 hours show the hour's start
+        xaxis={
+            "type": "category",
+            "categoryorder": "array",
+            "categoryarray": HOUR_LABELS,
+            "tickvals": HOUR_LABELS[::3],
+            "ticktext": ["12 AM", "3 AM", "6 AM", "9 AM", "12 PM", "3 PM", "6 PM", "9 PM"],
+            "showgrid": False,
+            "title": None,
+        },
+        yaxis={
+            "gridcolor": GRID,
+            "tickformat": ",.0f",
+            "title": {"text": "Vehicles per hour"},
+            "rangemode": "tozero",
+        },
+    )
+    if h.empty:
+        scope = f" in {year}" if year != "both" else ""
+        fig.add_annotation(
+            text=f"No hourly counts for {street}{scope}", showarrow=False, font={"color": TEXT_SECONDARY}
+        )
+        return fig, "", []
+
+    # Each count location (and year) weighs the same: average the location profiles
+    profile = h.groupby(["day_type", "hour"])["avg_vehicles"].mean().unstack("day_type")
+    for day_type, color in DAY_TYPE_COLORS.items():
+        if day_type not in profile:
+            continue
+        y = profile[day_type]
+        fig.add_trace(
+            go.Scatter(
+                x=[HOUR_LABELS[x] for x in profile.index],
+                y=y,
+                mode="lines",
+                name=day_type,
+                line={"color": color, "width": 2},
+                hovertemplate=f"{day_type}: %{{y:,.0f}} vehicles<extra></extra>",
+            )
+        )
+        peak = int(y.idxmax())  # dot on the peak hour; the summary line names it
+        fig.add_trace(
+            go.Scatter(
+                x=[HOUR_LABELS[peak]],
+                y=[y[peak]],
+                mode="markers",
+                marker={"color": color, "size": 9, "line": {"color": "#ffffff", "width": 2}},
+                hoverinfo="skip",
+                showlegend=False,
+            )
+        )
+
+    locations = h["location_key"].nunique()
+    days = h[h["hour"] == 0]["days"].sum()
+    parts = []
+    for day_type in DAY_TYPE_COLORS:
+        if day_type in profile:
+            y = profile[day_type]
+            parts.append(
+                f"{day_type if not parts else day_type.lower()} traffic peaks {hour_label(int(y.idxmax()))} "
+                f"at {y.max():,.0f} vehicles per hour"
+            )
+    where = (
+        "a typical count location citywide"
+        if street == ALL_STREETS
+        else f"a typical count location on {street}"
+    )
+    summary = (
+        f"{'; '.join(parts)}, at {where}. Average of {locations:,} count "
+        f"location{'s' if locations != 1 else ''} and {days:,} counted days (holidays excluded)."
+    )
+    rows = [
+        {
+            "hour": hour_label(int(x)),
+            **{
+                d: round(float(profile.loc[x, d]))
+                for d in DAY_TYPE_COLORS
+                if d in profile and pd.notna(profile.loc[x, d])
+            },
+        }
+        for x in profile.index
+    ]
+    return fig, summary, rows
+
+
 def kpi(label: str, value: str, note: str = "") -> dbc.Col:
     return dbc.Col(
         [
@@ -326,6 +441,54 @@ app.layout = dbc.Container(
             style={"color": TEXT_SECONDARY, "fontSize": "0.85rem"},
             className="mt-2 mb-4",
         ),
+        html.H5("Traffic by hour of day"),
+        html.P(
+            "Average vehicles in each hour of the day at SDOT count locations (week-long counts, both "
+            "directions combined). Pick a street to see its own pattern; it follows the street chosen above.",
+            style={"color": TEXT_SECONDARY},
+        ),
+        dbc.Row(
+            dbc.Col(
+                [
+                    dbc.Label("Street"),
+                    dcc.Dropdown(HOURLY_STREETS, ALL_STREETS, id="hour-street", clearable=False),
+                ],
+                md=5,
+            ),
+            className="mb-2",
+        ),
+        html.P(id="hourly-summary", style={"fontSize": "0.95rem"}),
+        dcc.Graph(id="hourly-chart", config={"displayModeBar": False}),
+        html.Details(
+            [
+                html.Summary("Table view: traffic by hour"),
+                dash_table.DataTable(
+                    id="hourly-table",
+                    columns=[
+                        {"name": "Hour", "id": "hour"},
+                        {
+                            "name": "Weekday vehicles",
+                            "id": "Weekday",
+                            "type": "numeric",
+                            "format": dash_table.Format.Format(group=","),
+                        },
+                        {
+                            "name": "Weekend vehicles",
+                            "id": "Weekend",
+                            "type": "numeric",
+                            "format": dash_table.Format.Format(group=","),
+                        },
+                    ],
+                    style_cell={
+                        "fontFamily": "system-ui, sans-serif",
+                        "textAlign": "left",
+                        "padding": "4px 8px",
+                    },
+                    style_header={"fontWeight": 600},
+                ),
+            ],
+            className="my-3 mb-4",
+        ),
         html.H5("Busiest streets"),
         html.P(
             "Average daily volume per street, weighted by segment length (streets with at least a quarter mile counted).",
@@ -442,6 +605,23 @@ def update(street: str, year: str, context: list[str]):
         .to_dict("records")
     )
     return kpis, fig_map, fig_corridors, corridor_rows, table
+
+
+@app.callback(Output("hour-street", "value"), Input("street", "value"))
+def follow_map_street(street: str) -> str:
+    # The hour chart follows the street picked for the map, when it has hourly counts
+    return street if street in HOURLY_STREETS else ALL_STREETS
+
+
+@app.callback(
+    Output("hourly-chart", "figure"),
+    Output("hourly-summary", "children"),
+    Output("hourly-table", "data"),
+    Input("hour-street", "value"),
+    Input("year", "value"),
+)
+def update_hourly(street: str, year: str):
+    return hourly_chart(street, year)
 
 
 if __name__ == "__main__":

@@ -5,14 +5,7 @@ select
     cast(year as int)                                       as layer_year,
     flowsegid                                               as segment_id,
     fid                                                     as piece_id,
-    -- 'NE 45TH ST' -> 'NE 45th St': title case, but compass directions and
-    -- travel-direction suffixes stay upper case (NE, NW, SE, SW, EB, WB, NB, SB)
-    regexp_replace(regexp_replace(regexp_replace(regexp_replace(
-    regexp_replace(regexp_replace(regexp_replace(regexp_replace(
-        initcap(regexp_replace(trim(stname_ord), ',\\s*', ', ')),  -- 'A ST,B AVE' -> 'A St, B Ave'
-        '\\bNe\\b', 'NE'), '\\bNw\\b', 'NW'), '\\bSe\\b', 'SE'), '\\bSw\\b', 'SW'),
-        '\\bEb\\b', 'EB'), '\\bWb\\b', 'WB'), '\\bNb\\b', 'NB'), '\\bSb\\b', 'SB')
-                                                            as street_name,
+    clean_street_name(stname_ord)                           as street_name,
     to_date(start_date)                                     as count_date,
     year(start_date)                                        as count_year,
     nullif(adt, 0)                                          as adt,    -- average daily traffic
