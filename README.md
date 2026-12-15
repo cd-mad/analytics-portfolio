@@ -6,6 +6,7 @@ dependencies and README.
 | Project | What it is |
 |---|---|
 | [traffic-app](traffic-app/) | Street traffic for Seattle and Philadelphia: public count data downloaded to Parquet, modeled with dbt on Spark SQL in Docker (staging, intermediate, marts), and explored in a Plotly Dash dashboard with a street map, hour-of-day and monthly patterns. |
+| [osm-app](osm-app/) | OpenStreetMap for Pennsylvania: a Geofabrik extract converted to GeoParquet with QuackOSM, with a generated HTML preview of feature counts, tags and a sample map. |
 
 ## Working on a project
 
