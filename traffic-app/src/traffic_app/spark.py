@@ -6,10 +6,10 @@ from pathlib import Path
 
 from pyspark.sql import DataFrame, SparkSession
 
-from analytics_portfolio.config import RAW_DIR, SPARK_WAREHOUSE_DIR
+from traffic_app.config import RAW_DIR, SPARK_WAREHOUSE_DIR
 
 
-def get_spark(app_name: str = "analytics-portfolio") -> SparkSession:
+def get_spark(app_name: str = "traffic-app") -> SparkSession:
     """Return a local SparkSession using every core on this machine."""
     # Make Spark's Python workers use this venv's interpreter, not whatever
     # `python` resolves to on PATH (on Windows that can be the Store stub).

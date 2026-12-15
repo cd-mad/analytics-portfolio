@@ -13,7 +13,7 @@ import pandas as pd
 import plotly.graph_objects as go
 from dash import Dash, Input, Output, dash_table, dcc, html
 
-from analytics_portfolio.config import MARTS_DIR
+from traffic_app.config import MARTS_DIR
 
 # Matches app/assets/style.css (--ink, --muted, --rule)
 TEXT_PRIMARY, TEXT_SECONDARY, GRID = "#1d232b", "#5f6b7a", "#e3e7ec"

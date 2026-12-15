@@ -21,7 +21,7 @@ import argparse
 import pandas as pd
 import requests
 
-from analytics_portfolio.config import RAW_DIR
+from traffic_app.config import RAW_DIR
 
 STUDIES_URL = (
     "https://services.arcgis.com/ZOyb2t4B0UYuYNYH/arcgis/rest/services/Traffic_Studies/FeatureServer/0/query"

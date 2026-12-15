@@ -3,7 +3,7 @@
 import pandas as pd
 import pytest
 
-from analytics_portfolio.spark import get_spark, register_parquet_views, run_sql
+from traffic_app.spark import get_spark, register_parquet_views, run_sql
 
 
 @pytest.fixture(scope="session")

@@ -27,7 +27,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pandas as pd
 import requests
 
-from analytics_portfolio.config import RAW_DIR
+from traffic_app.config import RAW_DIR
 
 PENNDOT = "https://gis.penndot.pa.gov/gis/rest/services/opendata"
 TRAFFIC_URL = f"{PENNDOT}/roadwaytraffic/MapServer/0/query"

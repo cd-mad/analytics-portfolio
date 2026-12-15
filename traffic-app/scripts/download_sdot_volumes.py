@@ -19,7 +19,7 @@ import json
 import pandas as pd
 import requests
 
-from analytics_portfolio.config import RAW_DIR
+from traffic_app.config import RAW_DIR
 
 SERVICE_URL = "https://services.arcgis.com/ZOyb2t4B0UYuYNYH/arcgis/rest/services/{year}_Arterial_Traffic_Volumes/FeatureServer"
 FIELDS = [

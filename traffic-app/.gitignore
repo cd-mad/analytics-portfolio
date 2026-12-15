@@ -1,0 +1,4 @@
+# Data (regenerate with scripts/)
+data/raw/*
+data/marts/*
+!data/**/.gitkeep

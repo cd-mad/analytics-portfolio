@@ -1,7 +1,7 @@
 [project]
-name = "analytics-portfolio"
+name = "traffic-app"
 version = "0.1.0"
-description = "Analytics engineering portfolio: Spark SQL over Parquet + Plotly Dash"
+description = "Seattle and Philadelphia street traffic: Spark SQL over Parquet + Plotly Dash"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [

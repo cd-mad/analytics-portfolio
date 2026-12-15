@@ -19,8 +19,8 @@ from pathlib import Path
 import pyarrow.parquet as pq
 from pyspark.sql import SparkSession
 
-from analytics_portfolio.config import MARTS_DIR, SEEDS_DIR, SQL_DIR
-from analytics_portfolio.spark import register_parquet_views, run_sql
+from traffic_app.config import MARTS_DIR, SEEDS_DIR, SQL_DIR
+from traffic_app.spark import register_parquet_views, run_sql
 
 LAYERS = ("staging", "intermediate", "marts")
 

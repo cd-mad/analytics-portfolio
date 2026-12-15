@@ -4,9 +4,9 @@ import datetime as dt
 
 import pytest
 
-from analytics_portfolio.config import SQL_DIR
-from analytics_portfolio.models import build_order, discover_models, register_functions
-from analytics_portfolio.spark import get_spark, run_sql
+from traffic_app.config import SQL_DIR
+from traffic_app.models import build_order, discover_models, register_functions
+from traffic_app.spark import get_spark, run_sql
 
 
 def test_build_order_follows_references_not_names(tmp_path):
