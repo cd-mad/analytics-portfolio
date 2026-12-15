@@ -6,8 +6,8 @@
 -- which are summed per location and start date.
 with flagged as (
     select
-        *,
-        max(case when flow_direction = 'TOTAL' then 1 else 0 end)
+        *
+        , max(case when flow_direction = 'TOTAL' then 1 else 0 end)
             over (partition by location_key)                  as location_has_total
     from {{ ref('stg_sdot_traffic_studies') }}
 ),
@@ -21,11 +21,11 @@ selected as (
     select * except (rn)
     from (
         select
-            *,
-            row_number() over (
+            *
+            , row_number() over (
                 partition by location_key, study_date
                 order by case when study_type = 'VOLUME COUNT' then 0 else 1 end, study_id
-            ) as rn
+            )                                                 as rn
         from flagged
         where flow_direction = 'TOTAL'
     )
@@ -34,25 +34,31 @@ selected as (
 
 combined as (
     select
-        s.location_key,
-        max(s.location_name)                                  as location_name,
-        max(s.street_name)                                    as street_name,
-        s.study_date,
-        s.count_year,
-        h.day_of_week,
-        h.day_type,
-        bool_or(h.is_holiday)                                 as is_holiday,
-        h.hour,
-        sum(h.vehicles)                                       as vehicles
+        s.location_key
+        , max(s.location_name)                                as location_name
+        , max(s.street_name)                                  as street_name
+        , s.study_date
+        , s.count_year
+        , h.day_of_week
+        , h.day_type
+        , bool_or(h.is_holiday)                               as is_holiday
+        , h.hour
+        , sum(h.vehicles)                                     as vehicles
     from selected as s
     inner join {{ ref('stg_sdot_study_hourly') }} as h
         on s.study_id = h.study_id
-    group by s.location_key, s.study_date, s.count_year, h.day_of_week, h.day_type, h.hour
+    group by
+        s.location_key
+        , s.study_date
+        , s.count_year
+        , h.day_of_week
+        , h.day_type
+        , h.hour
 )
 
 select
-    *,
+    *
     -- the calendar date of this day of the study week (rows carry only the day of week)
-    date_add(study_date, cast(pmod(day_of_week - dayofweek(study_date), 7) as int)) as count_day,
-    sum(vehicles) over (partition by location_key, study_date, day_of_week) as day_total
+    , date_add(study_date, cast(pmod(day_of_week - dayofweek(study_date), 7) as int)) as count_day
+    , sum(vehicles) over (partition by location_key, study_date, day_of_week) as day_total
 from combined

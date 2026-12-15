@@ -2,18 +2,23 @@
 -- its most recent count (ties go to the later layer). Loading several yearly
 -- layers therefore never double counts a segment.
 with layer_counts as (
-    select layer_year, segment_id, max(count_date) as count_date
+    select
+        layer_year
+        , segment_id
+        , max(count_date)                                    as count_date
     from {{ ref('stg_sdot_arterial_volumes') }}
-    group by layer_year, segment_id
+    group by
+        layer_year
+        , segment_id
 ),
 
 ranked as (
     select
-        *,
-        row_number() over (
+        *
+        , row_number() over (
             partition by segment_id
             order by count_date desc nulls last, layer_year desc
-        ) as rn
+        )                                                    as rn
     from layer_counts
 )
 
