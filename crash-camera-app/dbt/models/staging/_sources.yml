@@ -1,0 +1,16 @@
+version: 2
+
+sources:
+  - name: raw
+    description: >
+      Parquet downloaded by scripts/download_*.py into data/raw/. register_raw_sources()
+      (on-run-start) points a table at each path below; `partitioned` folders are split
+      by year (year=2010/...), which becomes a `year` column.
+    schema: raw
+    tables:
+      - name: red_light_cameras
+        description: >
+          Philadelphia Parking Authority red light cameras (City CARTO table
+          red_light_camera_locations), one row per camera approach. No coordinates; the
+          newest camera in it started in December 2012.
+        meta: {path: red_light_cameras.parquet, partitioned: false}

@@ -1,0 +1,43 @@
+name: crash_camera
+version: "1.0.0"
+profile: crash_camera
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+target-path: target
+clean-targets: [target, dbt_packages, logs]
+
+vars:
+  camera_radius_m: 100     # a crash this close to a camera intersection counts for it
+  first_crash_year: 2006   # first year of PennDOT statewide crash files
+  last_crash_year: 2025    # latest year downloaded (looks incomplete)
+
+# Raw Parquet folders (written by scripts/download_*.py) become tables in the
+# `raw` schema before anything runs, so models can select from source('raw', ...).
+on-run-start:
+  - "{{ register_raw_sources() }}"
+
+models:
+  crash_camera:
+    +file_format: parquet
+    staging:
+      +materialized: view
+    intermediate:
+      +materialized: view
+    marts:
+      # Built as tables, then exported as plain Parquet to data/marts/<model>/ for the Dash app
+      +materialized: table
+      +post-hook: "{{ export_parquet() }}"
+
+seeds:
+  crash_camera:
+    +file_format: parquet
+    camera_intersections:
+      +column_types:
+        camera_intersection: string
+        intersection: string
+        latitude: double
+        longitude: double
+        ais_name: string

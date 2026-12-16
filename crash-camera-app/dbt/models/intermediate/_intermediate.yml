@@ -1,0 +1,30 @@
+version: 2
+
+models:
+  - name: int_camera_intersections
+    description: >
+      One row per camera site (corrected name from the camera_intersections seed), with its
+      point and the earliest warning and ticket dates among its cameras.
+    columns:
+      - name: intersection
+        data_tests: [unique, not_null]
+      - name: first_ticket_date
+        data_tests: [not_null]
+
+unit_tests:
+  - name: camera_intersections_use_earliest_dates
+    model: int_camera_intersections
+    given:
+      - input: ref('stg_red_light_cameras')
+        rows:
+          - {site_id: A1, intersection: "A St @ B St", warning_start_date: "2007-01-01", ticket_start_date: "2007-03-01"}
+          - {site_id: A2, intersection: "A St @ B St", warning_start_date: "2009-05-01", ticket_start_date: "2009-07-01"}
+          # a misnamed approach that the seed maps to the same site
+          - {site_id: A3, intersection: "A Street @ B St", warning_start_date: "2006-11-01", ticket_start_date: "2007-02-01"}
+      - input: ref('camera_intersections')
+        rows:
+          - {camera_intersection: "A St @ B St", intersection: "A St @ B St", latitude: 40.0, longitude: -75.1, ais_name: "A ST & B ST"}
+          - {camera_intersection: "A Street @ B St", intersection: "A St @ B St", latitude: 40.0, longitude: -75.1, ais_name: "A ST & B ST"}
+    expect:
+      rows:
+        - {intersection: "A St @ B St", latitude: 40.0, longitude: -75.1, camera_count: 3, first_warning_date: "2006-11-01", first_ticket_date: "2007-02-01", ticket_start_year: 2007}

@@ -1,0 +1,29 @@
+version: 2
+
+models:
+  - name: stg_red_light_cameras
+    description: One row per camera approach, with warning and ticket start dates parsed.
+    columns:
+      - name: site_id
+        data_tests: [unique, not_null]
+      - name: intersection
+        description: Intersection name as in the camera table, trimmed (joins the camera_intersections seed).
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('camera_intersections')
+                field: camera_intersection
+      - name: ticket_start_date
+        data_tests: [not_null]
+
+unit_tests:
+  - name: cameras_parse_dates
+    model: stg_red_light_cameras
+    given:
+      - input: source('raw', 'red_light_cameras')
+        rows:
+          - {site_id: PI001, intersection: "City Hall ", site_location: "NB S Broad St @ S Penn Square", warnings: "02/23/2005 12:00:00 AM", citations: "06/23/2005 12:00:00 AM", number_of_approaches: 6, sensor_type: PLP}
+    expect:
+      rows:
+        - {site_id: PI001, intersection: "City Hall", warning_start_date: "2005-02-23", ticket_start_date: "2005-06-23", number_of_approaches: 6}

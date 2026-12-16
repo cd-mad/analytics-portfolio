@@ -1,0 +1,22 @@
+# Spark runs inside the dbt process (method: session), in the Docker container.
+# Spark's catalog (Hive metastore) and table files live in the /warehouse volume.
+crash_camera:
+  target: local
+  outputs:
+    local:
+      type: spark
+      method: session
+      host: NA  # unused by the session method, but required
+      schema: analytics
+      threads: 4
+      server_side_parameters:
+        spark.master: "local[*]"
+        spark.sql.warehouse.dir: /warehouse/spark-warehouse
+        spark.hadoop.javax.jdo.option.ConnectionURL: "jdbc:derby:;databaseName=/warehouse/metastore_db;create=true"
+        spark.driver.extraJavaOptions: "-Dderby.system.home=/warehouse"
+        spark.driver.memory: 2g
+        spark.sql.session.timeZone: UTC
+        spark.sql.shuffle.partitions: "8"  # small local data
+        spark.ui.showConsoleProgress: "false"
+        # Keep partition values (year=2023) as strings; models cast them
+        spark.sql.sources.partitionColumnTypeInference.enabled: "false"
