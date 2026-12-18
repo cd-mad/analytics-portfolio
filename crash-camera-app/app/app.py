@@ -297,6 +297,12 @@ def site_chart(site: str) -> tuple[go.Figure, list, list]:
             summary.append(
                 f" With only {len(before)} year{'s' if len(before) > 1 else ''} before, the before figure is thin."
             )
+        if FIRST_YEAR in set(b_years):
+            share = quality.set_index("crash_year").loc[FIRST_YEAR, "share_without_coordinates"]
+            summary.append(
+                f" In {FIRST_YEAR}, {share:.0%} of the city's crashes have no location and can't be counted "
+                "for any site, so the before figure runs low."
+            )
     rows = y[["crash_year", "period", "crashes", "red_light_running_crashes"]].assign(
         period=y["period"].map(PERIOD_LABELS)
     )
@@ -581,7 +587,8 @@ app.layout = html.Div(
                     ),
                     description=(
                         "Share of crashes at traffic signals that PennDOT flagged as red light running. "
-                        "Camera sites have about 100–250 such crashes a year, so one year can swing by a few points."
+                        "Camera sites have only about 10–30 red light running crashes a year (out of 80–240 "
+                        "crashes at their signals), so one year can swing by several points."
                     ),
                 ),
                 section(
@@ -600,7 +607,8 @@ app.layout = html.Div(
                             ),
                             html.Li(
                                 'The camera list names 27 intersections, but three "35th/36th/37th Street @ Grays '
-                                "Ferry Ave\" entries are approaches at 34th St, so there are 24 sites. City Hall's "
+                                'Ferry Ave" entries are approaches at 34th St and "59th St @ Walnut St" is an '
+                                "approach at 58th St, so there are 23 sites. City Hall's "
                                 "point is the building's center, since its cameras watch both sides of it."
                             ),
                             html.Li(

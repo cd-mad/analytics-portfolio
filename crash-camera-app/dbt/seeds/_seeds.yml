@@ -6,7 +6,8 @@ seeds:
       Where each red light camera intersection is. One row per intersection name in the camera
       table (trimmed), written by scripts/geocode_cameras.py from the City's AIS geocoder.
       Several names can belong to one site: the camera table names three 34th St approaches
-      "35th/36th/37th Street", and has two typos (see SITE_FIXES in the script).
+      "35th/36th/37th Street", one 58th St approach "59th St", and has two typos (see
+      SITE_FIXES in the script).
     columns:
       - name: camera_intersection
         description: Intersection name as in the camera table, trimmed.

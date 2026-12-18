@@ -45,9 +45,10 @@ app/app.py  (Dash: camera site picker, map, crashes per year, trends, red light 
   (Philadelphia Parking Authority), one row per camera approach with the dates warnings and
   tickets began. It has **no coordinates**, and it ends with cameras that began ticketing in
   December 2012; newer cameras aren't in it.
-- **The camera list names 27 intersections but holds 24 sites.** Three "35th/36th/37th
-  Street @ Grays Ferry Ave" rows are approaches at 34th St (their `site_location` says so),
-  one name has a typo ("Hunting Park AveOregon Ave"), and "City Hall" is Broad St at Penn Sq.
+- **The camera list names 27 intersections but holds 23 sites.** Three "35th/36th/37th
+  Street @ Grays Ferry Ave" rows are approaches at 34th St and "59th St @ Walnut St" is an
+  approach at 58th St (their `site_location` says so; the dbt test
+  `camera_sites_match_camera_locations` checks every site this way), one name has a typo ("Hunting Park AveOregon Ave"), and "City Hall" is Broad St at Penn Sq.
   `scripts/geocode_cameras.py` maps each name to its site and looks the site up with the
   City's [AIS geocoder](https://github.com/CityOfPhiladelphia/ais); City Hall's point is the building's
   center, since its cameras watch both its north and south sides about 150 m apart. The
@@ -61,7 +62,7 @@ app/app.py  (Dash: camera site picker, map, crashes per year, trends, red light 
 - **Matching:** a crash counts for a site when PennDOT's point for it is within 100 m of the
   site (dbt var `camera_radius_m`), at the nearest site if two are close. Interstate crashes
   are left out: I-676 runs under Broad & Vine, and its crashes made up 251 of that site's 578
-  until the INTERSTATE flag excluded them. 4,708 crashes fall within 100 m of a site.
+  until the INTERSTATE flag excluded them. 4,656 crashes fall within 100 m of a site.
 - **Camera sites vs. other signals:** both groups count only crashes PennDOT coded at a
   traffic signal (`TCD_TYPE` 2), so mid-block crashes near a camera don't inflate one side.
   Each group is shown as an index, 100 = its own average year.

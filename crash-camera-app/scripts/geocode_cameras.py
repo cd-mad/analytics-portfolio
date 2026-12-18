@@ -29,6 +29,8 @@ SITE_FIXES: dict[str, tuple[str, str]] = {
     "35th Street @ Grays Ferry Ave": ("34th Street @ Grays Ferry Ave", "34th St and Grays Ferry Ave"),
     "36th Street @ Grays Ferry Ave": ("34th Street @ Grays Ferry Ave", "34th St and Grays Ferry Ave"),
     "37th Street @ Grays Ferry Ave": ("34th Street @ Grays Ferry Ave", "34th St and Grays Ferry Ave"),
+    # its one camera is "WB Walnut St - WB @ S 58th St": an approach at 58th St
+    "59th St @ Walnut St": ("58th St @ Walnut St", "58th St and Walnut St"),
     "Broad St @ Hunting Park AveOregon Ave": ("Broad St @ Hunting Park Ave", "Broad St and Hunting Park Ave"),
     "City Hall": ("City Hall (Broad St @ Penn Sq)", "Broad St and Penn Sq"),
 }
