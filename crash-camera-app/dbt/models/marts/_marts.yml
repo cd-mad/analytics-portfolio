@@ -34,7 +34,8 @@ models:
     description: >
       Crashes at traffic signals (PennDOT traffic control = signal) per year, at camera sites
       (within the camera radius) and at all other signals. crashes_index: 100 = the group's
-      yearly average over all years. Crashes without coordinates are in neither group.
+      yearly average over all years. Crashes without coordinates or on interstates are in
+      neither group.
     data_tests:
       - unique:
           arguments:
@@ -128,15 +129,17 @@ unit_tests:
       - input: ref('int_crashes')
         rows:
           # signal crash at a camera site
-          - {crn: 1, crash_year: 2010, has_coordinates: true, is_traffic_signal: true, is_running_red_light: true}
+          - {crn: 1, crash_year: 2010, has_coordinates: true, is_interstate: false, is_traffic_signal: true, is_running_red_light: true}
           # signal crash elsewhere
-          - {crn: 2, crash_year: 2010, has_coordinates: true, is_traffic_signal: true, is_running_red_light: false}
+          - {crn: 2, crash_year: 2010, has_coordinates: true, is_interstate: false, is_traffic_signal: true, is_running_red_light: false}
           # not at a signal, not near a camera: neither group
-          - {crn: 3, crash_year: 2010, has_coordinates: true, is_traffic_signal: false, is_running_red_light: false}
+          - {crn: 3, crash_year: 2010, has_coordinates: true, is_interstate: false, is_traffic_signal: false, is_running_red_light: false}
           # near a camera but not at a signal (mid-block): neither group
-          - {crn: 4, crash_year: 2010, has_coordinates: true, is_traffic_signal: false, is_running_red_light: false}
+          - {crn: 4, crash_year: 2010, has_coordinates: true, is_interstate: false, is_traffic_signal: false, is_running_red_light: false}
           # signal crash with no coordinates: can't be placed, neither group
-          - {crn: 5, crash_year: 2010, has_coordinates: false, is_traffic_signal: true, is_running_red_light: false}
+          - {crn: 5, crash_year: 2010, has_coordinates: false, is_interstate: false, is_traffic_signal: true, is_running_red_light: false}
+          # signal crash flagged interstate (e.g. a ramp signal): neither group
+          - {crn: 6, crash_year: 2010, has_coordinates: true, is_traffic_signal: true, is_running_red_light: false, is_interstate: true}
       - input: ref('int_crash_nearest_camera')
         rows:
           - {crn: 1, crash_year: 2010, intersection: A}
@@ -153,10 +156,10 @@ unit_tests:
     given:
       - input: ref('int_crashes')
         rows:
-          - {crn: 1, crash_year: 2010, has_coordinates: true, is_traffic_signal: true, is_running_red_light: false}
-          - {crn: 2, crash_year: 2010, has_coordinates: true, is_traffic_signal: true, is_running_red_light: false}
-          - {crn: 3, crash_year: 2010, has_coordinates: true, is_traffic_signal: true, is_running_red_light: false}
-          - {crn: 4, crash_year: 2011, has_coordinates: true, is_traffic_signal: true, is_running_red_light: false}
+          - {crn: 1, crash_year: 2010, has_coordinates: true, is_interstate: false, is_traffic_signal: true, is_running_red_light: false}
+          - {crn: 2, crash_year: 2010, has_coordinates: true, is_interstate: false, is_traffic_signal: true, is_running_red_light: false}
+          - {crn: 3, crash_year: 2010, has_coordinates: true, is_interstate: false, is_traffic_signal: true, is_running_red_light: false}
+          - {crn: 4, crash_year: 2011, has_coordinates: true, is_interstate: false, is_traffic_signal: true, is_running_red_light: false}
       - input: ref('int_crash_nearest_camera')
         rows: []
     expect:
@@ -172,9 +175,9 @@ unit_tests:
     given:
       - input: ref('int_crashes')
         rows:
-          - {crn: 1, crash_year: 2006, has_coordinates: true}
-          - {crn: 2, crash_year: 2006, has_coordinates: true}
-          - {crn: 3, crash_year: 2006, has_coordinates: false}
+          - {crn: 1, crash_year: 2006, has_coordinates: true, is_interstate: false}
+          - {crn: 2, crash_year: 2006, has_coordinates: true, is_interstate: false}
+          - {crn: 3, crash_year: 2006, has_coordinates: false, is_interstate: false}
     expect:
       rows:
         - {crash_year: 2006, crashes: 3, crashes_without_coordinates: 1, share_without_coordinates: 0.3333}

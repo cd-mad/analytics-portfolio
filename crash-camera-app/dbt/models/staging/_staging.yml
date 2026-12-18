@@ -59,7 +59,7 @@ unit_tests:
     given:
       - input: source('raw', 'penndot_crash_flags')
         rows:
-          - {crn: 1, running_red_lt: 1, signalized_int: 1, angle_crash: 0, intersection: 1, fatal_or_susp_serious_inj: 0, year: "2010"}
+          - {crn: 1, running_red_lt: 1, signalized_int: 1, angle_crash: 0, intersection: 1, fatal_or_susp_serious_inj: 0, interstate: 1, year: "2010"}
     expect:
       rows:
-        - {crn: 1, crash_year: 2010, is_running_red_light: true, is_signalized_intersection: true, is_angle_crash: false, is_fatal_or_serious_injury: false}
+        - {crn: 1, crash_year: 2010, is_running_red_light: true, is_signalized_intersection: true, is_angle_crash: false, is_fatal_or_serious_injury: false, is_interstate: true}

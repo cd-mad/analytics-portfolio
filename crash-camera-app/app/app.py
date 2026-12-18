@@ -611,7 +611,9 @@ app.layout = html.Div(
                             ),
                             html.Li(
                                 f"A crash counts for a site when PennDOT's point for it is within {RADIUS_M} m of the "
-                                "site's center, at the nearest site if two are close."
+                                "site's center, at the nearest site if two are close. Interstate crashes are left "
+                                "out of both the sites and the other signals: I-676 runs under Broad & Vine, and "
+                                "its crashes have nothing to do with the signal above."
                             ),
                         ],
                         className="note-list",

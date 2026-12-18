@@ -4,7 +4,7 @@ PennDOT publishes a statewide zip per year (2006 onward) with one CSV per table.
 kept, filtered to Philadelphia (county code 67):
 - CRASH: one row per crash, with when, where (decimal latitude/longitude), the traffic
   control at the spot, and injury counts.
-- FLAGS: one row per crash, with yes/no flags such as red light running.
+- FLAGS: one row per crash, with yes/no flags such as red light running and interstate.
 The zip (~25 MB) is read in memory and not kept.
 
 Writes:
@@ -42,7 +42,15 @@ CRASH_COLUMNS = [
     "INJURY_COUNT",
     "MAX_SEVERITY_LEVEL",
 ]
-FLAG_COLUMNS = ["CRN", "RUNNING_RED_LT", "SIGNALIZED_INT", "ANGLE_CRASH", "INTERSECTION", "FATAL_OR_SUSP_SERIOUS_INJ"]
+FLAG_COLUMNS = [
+    "CRN",
+    "RUNNING_RED_LT",
+    "SIGNALIZED_INT",
+    "ANGLE_CRASH",
+    "INTERSECTION",
+    "FATAL_OR_SUSP_SERIOUS_INJ",
+    "INTERSTATE",  # crashes on interstates, e.g. I-676 passing under Broad & Vine, are left out of site counts
+]
 CRASH_DIR = RAW_DIR / "penndot_crashes"
 FLAGS_DIR = RAW_DIR / "penndot_crash_flags"
 
@@ -71,7 +79,9 @@ def download_year(session: requests.Session, year: int) -> tuple[pd.DataFrame, p
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--start", type=int, default=2006)
     parser.add_argument("--end", type=int, default=2025)
     parser.add_argument("--force", action="store_true", help="download years that already exist again")

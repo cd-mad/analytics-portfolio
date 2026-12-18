@@ -12,6 +12,7 @@ select
     , coalesce(flags.is_angle_crash, false)                   as is_angle_crash
     , coalesce(flags.is_signalized_intersection, false)       as is_signalized_intersection
     , coalesce(flags.is_fatal_or_serious_injury, false)       as is_fatal_or_serious_injury
+    , coalesce(flags.is_interstate, false)                    as is_interstate
 from {{ ref('stg_penndot_crashes') }} as crashes
 left join {{ ref('stg_penndot_crash_flags') }} as flags
     on crashes.crn = flags.crn

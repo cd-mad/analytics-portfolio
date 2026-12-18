@@ -1,4 +1,5 @@
--- Crashes within camera_radius_m of a camera site, each at its nearest site.
+-- Crashes within camera_radius_m of a camera site, each at its nearest site. Interstate
+-- crashes are left out: an expressway can pass under a site (I-676 at Broad & Vine).
 -- A box of +-0.002 degrees (~220 m north-south, ~170 m east-west) skips far pairs first.
 with candidates as (
     select
@@ -10,6 +11,7 @@ with candidates as (
     cross join {{ ref('int_camera_intersections') }} as sites
     where
         crashes.has_coordinates
+        and not crashes.is_interstate
         and abs(crashes.latitude - sites.latitude) < 0.002
         and abs(crashes.longitude - sites.longitude) < 0.002
 )

@@ -1,7 +1,7 @@
 -- Crashes at traffic signals per year: at camera sites (within the camera radius) and at
 -- all other signals. Both groups count only crashes PennDOT coded at a traffic signal, so
 -- mid-block crashes near a camera don't inflate the camera group. Crashes without
--- coordinates can't be placed and are in neither group.
+-- coordinates can't be placed, and interstate crashes are left out, as for the sites.
 with signal_crashes as (
     select
         crashes.crash_year
@@ -16,6 +16,7 @@ with signal_crashes as (
     where
         crashes.is_traffic_signal
         and crashes.has_coordinates
+        and not crashes.is_interstate
 )
 
 , groups as (
