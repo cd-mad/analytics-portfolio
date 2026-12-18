@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Traffic light, for the favicon. favicon.ico is rendered from this file. -->
+  <rect x="19" y="3" width="26" height="58" rx="9" fill="#1d232b"/>
+  <circle cx="32" cy="16" r="7.5" fill="#f47230"/>
+  <circle cx="32" cy="32" r="7.5" fill="#5f6b7a"/>
+  <circle cx="32" cy="48" r="7.5" fill="#5f6b7a"/>
+</svg>
