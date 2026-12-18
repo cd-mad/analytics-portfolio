@@ -1,0 +1,26 @@
+version: 2
+
+sources:
+  - name: raw
+    description: >
+      Parquet downloaded by scripts/download_*.py into data/raw/. register_raw_sources()
+      (on-run-start) points a table at each path below; `partitioned` folders are split
+      by year and month (year=2026/month=10/...), which become text `year` and `month`
+      columns.
+    schema: raw
+    tables:
+      - name: bts_ontime
+        description: >
+          BTS Reporting Carrier On-Time Performance, one row per scheduled domestic flight by
+          an airline that reports on-time data, January 2024 onward. Every column is text as
+          BTS wrote it: flags "0.00"/"1.00", local times "hhmm" (midnight may be "2400"),
+          blank when missing. Delay-cause minutes are filled only when arrdel15 = 1.
+        meta: {path: bts_ontime, partitioned: true}
+      - name: bts_airports
+        description: >
+          BTS lookup L_AIRPORT_ID: code is the numeric airport ID (as text), description
+          "City, ST: Airport Name".
+        meta: {path: bts_airports.parquet, partitioned: false}
+      - name: bts_airlines
+        description: BTS lookup L_UNIQUE_CARRIERS, airline code to name.
+        meta: {path: bts_airlines.parquet, partitioned: false}

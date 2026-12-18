@@ -1,0 +1,89 @@
+version: 2
+
+models:
+  - name: stg_bts_ontime
+    description: >
+      One row per scheduled flight by a reporting airline. flight_date is the scheduled
+      departure date in local time. Delays are whole minutes: *_delay signed (negative =
+      early), *_delay_minutes with early = 0. Cause minutes are null unless the flight
+      arrived 15+ minutes late.
+    columns:
+      - name: flight_date
+        data_tests: [not_null]
+      - name: airline
+        data_tests: [not_null]
+      - name: origin
+        data_tests: [not_null]
+      - name: dest
+        data_tests: [not_null]
+      - name: origin_airport_id
+        data_tests: [not_null]
+      - name: dest_airport_id
+        data_tests: [not_null]
+      - name: is_cancelled
+        data_tests: [not_null]
+      - name: is_diverted
+        data_tests: [not_null]
+      - name: cancellation_code
+        description: A carrier, B weather, C air traffic system (NAS), D security; null unless cancelled.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [A, B, C, D]
+
+  - name: stg_bts_airports
+    description: >
+      BTS airport IDs with the airport name split from "City, ST: Airport Name".
+    columns:
+      - name: airport_id
+        data_tests: [unique, not_null]
+
+  - name: stg_bts_airlines
+    description: BTS airline codes with names, legal suffixes (Inc., Co., Corp) removed.
+    columns:
+      - name: airline
+        data_tests: [unique, not_null]
+
+unit_tests:
+  - name: ontime_casts_text_and_keeps_blanks_null
+    description: >
+      Flags "1.00"/"0.00" become booleans, "-5.00" minutes become -5, blank cause minutes stay
+      null (not 0), and the clock time "2400" is midnight (minute 0).
+    model: stg_bts_ontime
+    given:
+      - input: source('raw', 'bts_ontime')
+        rows:
+          - {flightdate: "2026-10-01", reporting_airline: "AA", tail_number: "N101AA", flight_number_reporting_airline: "12", originairportid: "14122", origin: "PIT", origincityname: "Pittsburgh, PA", originstate: "PA", destairportid: "13930", dest: "ORD", destcityname: "Chicago, IL", deststate: "IL", crsdeptime: "2355", deptime: "2400", depdelay: "5.00", depdelayminutes: "5.00", depdel15: "0.00", taxiout: "12.00", taxiin: "6.00", crsarrtime: "0105", arrtime: "0130", arrdelay: "25.00", arrdelayminutes: "25.00", arrdel15: "1.00", cancelled: "0.00", cancellationcode: "", diverted: "0.00", airtime: "70.00", distance: "412.00", carrierdelay: "5.00", weatherdelay: "0.00", nasdelay: "20.00", securitydelay: "0.00", lateaircraftdelay: "0.00", year: "2026", month: "10"}
+          - {flightdate: "2026-10-01", reporting_airline: "WN", tail_number: "", flight_number_reporting_airline: "7", originairportid: "14122", origin: "PIT", origincityname: "Pittsburgh, PA", originstate: "PA", destairportid: "10821", dest: "BWI", destcityname: "Baltimore, MD", deststate: "MD", crsdeptime: "0600", deptime: "0554", depdelay: "-6.00", depdelayminutes: "0.00", depdel15: "0.00", taxiout: "", taxiin: "", crsarrtime: "0705", arrtime: "", arrdelay: "", arrdelayminutes: "", arrdel15: "", cancelled: "0.00", cancellationcode: "", diverted: "1.00", airtime: "", distance: "210.00", carrierdelay: "", weatherdelay: "", nasdelay: "", securitydelay: "", lateaircraftdelay: "", year: "2026", month: "10"}
+    expect:
+      rows:
+        - {flight_date: "2026-10-01", airline: "AA", tail_number: "N101AA", scheduled_dep_minute: 1435, actual_dep_minute: 0, scheduled_arr_minute: 65, dep_delay: 5, dep_delay_minutes: 5, is_dep_15_late: false, arr_delay: 25, is_arr_15_late: true, is_cancelled: false, cancellation_code: null, is_diverted: false, carrier_delay_minutes: 5, weather_delay_minutes: 0, nas_delay_minutes: 20}
+        - {flight_date: "2026-10-01", airline: "WN", tail_number: null, scheduled_dep_minute: 360, actual_dep_minute: 354, scheduled_arr_minute: 425, dep_delay: -6, dep_delay_minutes: 0, is_dep_15_late: false, arr_delay: null, is_arr_15_late: null, is_cancelled: false, cancellation_code: null, is_diverted: true, carrier_delay_minutes: null, weather_delay_minutes: null, nas_delay_minutes: null}
+
+  - name: airports_split_city_and_name
+    model: stg_bts_airports
+    given:
+      - input: source('raw', 'bts_airports')
+        rows:
+          - {code: "14122", description: "Pittsburgh, PA: Pittsburgh International"}
+          - {code: "99999", description: "Nowhere Field"}
+    expect:
+      rows:
+        - {airport_id: 14122, city_state: "Pittsburgh, PA", airport_name: "Pittsburgh International"}
+        - {airport_id: 99999, city_state: "", airport_name: "Nowhere Field"}
+
+  - name: airlines_drop_legal_suffixes
+    model: stg_bts_airlines
+    given:
+      - input: source('raw', 'bts_airlines')
+        rows:
+          - {code: "WN", description: "Southwest Airlines Co."}
+          - {code: "9E", description: "Endeavor Air Inc."}
+          - {code: "ZW", description: "Air Wisconsin Airlines Corp"}
+          - {code: "G4", description: "Allegiant Air"}
+    expect:
+      rows:
+        - {airline: "WN", airline_name: "Southwest Airlines"}
+        - {airline: "9E", airline_name: "Endeavor Air"}
+        - {airline: "ZW", airline_name: "Air Wisconsin Airlines"}
+        - {airline: "G4", airline_name: "Allegiant Air"}
