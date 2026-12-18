@@ -1,0 +1,33 @@
+name: flight_delay
+version: "1.0.0"
+profile: flight_delay
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+target-path: target
+clean-targets: [target, dbt_packages, logs]
+
+vars:
+  # Delay histogram (mart_monthly_delay_histogram) keeps one bin per whole minute inside
+  # this range; earlier or later flights land in the edge bins. A median is exact unless it
+  # falls in an edge bin, which the app labels "this early or earlier" / "this late or later".
+  histogram_min_minutes: -30
+  histogram_max_minutes: 60
+
+# Raw Parquet folders (written by scripts/download_*.py) become tables in the
+# `raw` schema before anything runs, so models can select from source('raw', ...).
+on-run-start:
+  - "{{ register_raw_sources() }}"
+
+models:
+  flight_delay:
+    +file_format: parquet
+    staging:
+      +materialized: view
+    intermediate:
+      +materialized: view
+    marts:
+      # Built as tables, then exported as plain Parquet to data/marts/<model>/ for the Dash app
+      +materialized: table
+      +post-hook: "{{ export_parquet() }}"
