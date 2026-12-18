@@ -19,6 +19,21 @@ models:
       - name: crn
         data_tests: [unique, not_null]
 
+  - name: int_crash_nearest_camera
+    description: >
+      Crashes within camera_radius_m (dbt var, 100 m) of a camera site, each counted once at
+      the nearest site. Crashes without coordinates can't be placed and are left out.
+    columns:
+      - name: crn
+        data_tests: [unique, not_null]
+      - name: intersection
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('int_camera_intersections')
+                field: intersection
+
 unit_tests:
   - name: camera_intersections_use_earliest_dates
     model: int_camera_intersections
@@ -51,3 +66,47 @@ unit_tests:
       rows:
         - {crn: 1, crash_year: 2010, is_traffic_signal: true, is_running_red_light: true, is_angle_crash: true, is_fatal_or_serious_injury: false, has_coordinates: true}
         - {crn: 2, crash_year: 2010, is_traffic_signal: false, is_running_red_light: false, is_angle_crash: false, is_fatal_or_serious_injury: false, has_coordinates: false}
+
+  - name: nearest_camera_picks_closest_site
+    model: int_crash_nearest_camera
+    given:
+      - input: ref('int_crashes')
+        rows:
+          # ~44 m from A and ~67 m from B: both within 100 m, A is nearer
+          - {crn: 1, crash_year: 2010, latitude: 40.00040, longitude: -75.1, has_coordinates: true}
+          # ~222 m from A: outside 100 m
+          - {crn: 2, crash_year: 2010, latitude: 40.00200, longitude: -75.1, has_coordinates: true}
+      - input: ref('int_camera_intersections')
+        rows:
+          - {intersection: A, latitude: 40.0000, longitude: -75.1}
+          - {intersection: B, latitude: 40.0010, longitude: -75.1}
+    expect:
+      rows:
+        - {crn: 1, crash_year: 2010, intersection: A}
+
+  - name: nearest_camera_skips_missing_coordinates
+    model: int_crash_nearest_camera
+    given:
+      - input: ref('int_crashes')
+        rows:
+          - {crn: 3, crash_year: 2006, latitude: null, longitude: null, has_coordinates: false}
+      - input: ref('int_camera_intersections')
+        rows:
+          - {intersection: A, latitude: 40.0, longitude: -75.1}
+    expect:
+      rows: []
+
+  - name: nearest_camera_measures_meters
+    model: int_crash_nearest_camera
+    given:
+      - input: ref('int_crashes')
+        rows:
+          # 0.0009 deg of latitude = 100.07 m: just outside; 0.0008 deg = 88.96 m: inside
+          - {crn: 4, crash_year: 2010, latitude: 40.0009, longitude: -75.1, has_coordinates: true}
+          - {crn: 5, crash_year: 2010, latitude: 39.9992, longitude: -75.1, has_coordinates: true}
+      - input: ref('int_camera_intersections')
+        rows:
+          - {intersection: A, latitude: 40.0, longitude: -75.1}
+    expect:
+      rows:
+        - {crn: 5, crash_year: 2010, intersection: A, distance_m: 88.96}
