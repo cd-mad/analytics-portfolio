@@ -14,3 +14,12 @@ sources:
           red_light_camera_locations), one row per camera approach. No coordinates; the
           newest camera in it started in December 2012.
         meta: {path: red_light_cameras.parquet, partitioned: false}
+      - name: penndot_crashes
+        description: >
+          PennDOT statewide crash records (CRASH table), Philadelphia only (county 67), one row
+          per crash, 2006 onward. Latitude/longitude are decimal degrees; missing or 0 when the
+          crash wasn't located.
+        meta: {path: penndot_crashes, partitioned: true}
+      - name: penndot_crash_flags
+        description: PennDOT crash flags (FLAGS table), 1/0 per crash, Philadelphia crashes only.
+        meta: {path: penndot_crash_flags, partitioned: true}
