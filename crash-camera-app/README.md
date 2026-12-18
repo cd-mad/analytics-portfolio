@@ -128,6 +128,9 @@ uv run ruff format .     # format
   raw Parquet registered as external tables on each run, and marts exported as one Parquet
   file each for the app. Spark's catalog lives in the `warehouse` Docker volume;
   `docker volume rm crash-camera-app_warehouse` resets it.
-- **Map tiles** come from Esri's World Light Gray Canvas and need an internet connection.
-  They stop at zoom 16, so the site close-up stays at that level.
+- **Map tiles** come from Esri and need an internet connection. The gray canvas stops at
+  tile level 16 and the street map at 19; past those Esri serves "Map data not yet
+  available" images. The map style (`BASEMAP_STYLE` in `app/app.py`) tells the map where
+  each stops, so it enlarges the last real tiles instead, and switches to the street map,
+  turned gray, when zoomed in past the canvas.
 - **pandas pinned below 3:** PySpark 4.3 doesn't fully support pandas 3 yet.

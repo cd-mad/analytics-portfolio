@@ -34,9 +34,44 @@ GROUP_LABELS = {
 ALL_SITES = "All camera sites"
 RADIUS_M = 100  # dbt var camera_radius_m
 CITY_VIEW = {"lat": 40.003, "lon": -75.115, "zoom": 10.2}
-SITE_ZOOM = 15.4  # the map loads tiles one level finer than its zoom; the basemap stops at 16
+SITE_ZOOM = 15.4
 MAP_HEIGHT, CHART_HEIGHT = 600, 400
-ESRI_GRAY = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}"
+ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/{}/MapServer/tile/{{z}}/{{y}}/{{x}}"
+# Esri's gray canvas stops at tile level 16 and its street map at 19; past those they serve
+# "Map data not yet available" images. Each source says where it stops, so the map enlarges
+# its last tiles instead. Zoomed in past the gray canvas, the street map takes over, turned gray.
+# (The map asks for tiles one level finer than its zoom, so tile level 16 is map zoom 15.)
+CLOSE_ZOOM = 15.5
+BASEMAP_STYLE = {
+    "version": 8,
+    "sources": {
+        "gray": {
+            "type": "raster",
+            "tiles": [ESRI.format("Canvas/World_Light_Gray_Base")],
+            "tileSize": 256,
+            "maxzoom": 16,
+            "attribution": "Esri",
+        },
+        "streets": {
+            "type": "raster",
+            "tiles": [ESRI.format("World_Street_Map")],
+            "tileSize": 256,
+            "maxzoom": 19,
+            "attribution": "Esri",
+        },
+    },
+    "layers": [
+        {"id": "background", "type": "background", "paint": {"background-color": "#ffffff"}},
+        {"id": "gray", "type": "raster", "source": "gray", "maxzoom": CLOSE_ZOOM},
+        {
+            "id": "streets",
+            "type": "raster",
+            "source": "streets",
+            "minzoom": CLOSE_ZOOM,
+            "paint": {"raster-saturation": -1, "raster-contrast": -0.35, "raster-brightness-min": 0.25},
+        },
+    ],
+}
 SOURCES = {
     "cameras": "https://opendataphilly.org/datasets/red-light-cameras/",
     "crashes": "https://gis.penndot.pa.gov/gishub/crashZip/Crash_Data_Dictionary_2026.pdf",
@@ -156,10 +191,9 @@ def crash_map(site: str) -> go.Figure:
     )
     fig.update_layout(
         map={
-            "style": "white-bg",
+            "style": BASEMAP_STYLE,
             "center": {"lat": view["lat"], "lon": view["lon"]},
             "zoom": view["zoom"],
-            "layers": [{"below": "traces", "sourcetype": "raster", "source": [ESRI_GRAY]}],
         },
         margin={"l": 0, "r": 0, "t": 0, "b": 0},
         height=MAP_HEIGHT,
