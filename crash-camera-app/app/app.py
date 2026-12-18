@@ -38,7 +38,7 @@ SITE_ZOOM = 15.4  # the map loads tiles one level finer than its zoom; the basem
 MAP_HEIGHT, CHART_HEIGHT = 600, 400
 ESRI_GRAY = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}"
 SOURCES = {
-    "cameras": "https://opendataphilly.org/datasets/red-light-camera-locations/",
+    "cameras": "https://opendataphilly.org/datasets/red-light-cameras/",
     "crashes": "https://gis.penndot.pa.gov/gishub/crashZip/Crash_Data_Dictionary_2026.pdf",
 }
 

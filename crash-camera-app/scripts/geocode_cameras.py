@@ -70,12 +70,16 @@ def main() -> None:
                 unmatched.append(name)
                 continue
             rows.append({"camera_intersection": name, "intersection": site, **point})
-            print(f"{name:40} -> {site:32} {point['ais_name']} ({point['latitude']:.5f}, {point['longitude']:.5f})")
+            print(
+                f"{name:40} -> {site:32} {point['ais_name']} ({point['latitude']:.5f}, {point['longitude']:.5f})"
+            )
 
     outside = [
         r["intersection"]
         for r in rows
-        if not (LAT_RANGE[0] <= r["latitude"] <= LAT_RANGE[1] and LON_RANGE[0] <= r["longitude"] <= LON_RANGE[1])
+        if not (
+            LAT_RANGE[0] <= r["latitude"] <= LAT_RANGE[1] and LON_RANGE[0] <= r["longitude"] <= LON_RANGE[1]
+        )
     ]
     if unmatched or outside:
         for name in unmatched:
