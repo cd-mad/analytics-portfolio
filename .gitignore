@@ -19,3 +19,6 @@ derby.log
 .env
 .pytest_cache/
 .ruff_cache/
+
+# Local planning docs (not published)
+docs/superpowers/
