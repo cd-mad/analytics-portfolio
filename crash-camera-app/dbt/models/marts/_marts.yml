@@ -1,0 +1,183 @@
+version: 2
+
+models:
+  - name: dim_camera_intersection
+    description: >
+      One row per red light camera site: its point, number of cameras, when warnings and
+      tickets began, how many years of crash data come before tickets began, and crashes
+      within the camera radius over all years.
+    columns:
+      - name: intersection
+        data_tests: [unique, not_null]
+      - name: before_years
+        description: Years of crash data before the year tickets began (0 for sites that started before the data).
+        data_tests: [not_null]
+
+  - name: mart_camera_crashes_yearly
+    description: >
+      Crashes within the camera radius of each site, per year, for every year of crash data
+      (0 when there were none). period: before / start year / after the year tickets began.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "intersection || '|' || crash_year"
+    columns:
+      - name: period
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [before, start year, after]
+      - name: crashes
+        data_tests: [not_null]
+
+  - name: mart_crashes_yearly_by_group
+    description: >
+      Crashes at traffic signals (PennDOT traffic control = signal) per year, at camera sites
+      (within the camera radius) and at all other signals. crashes_index: 100 = the group's
+      yearly average over all years. Crashes without coordinates or on interstates are in
+      neither group.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "site_group || '|' || crash_year"
+    columns:
+      - name: site_group
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [camera intersections, other signalized intersections]
+
+  - name: mart_camera_crash_points
+    description: Each crash matched to a camera site, with its point, for the map.
+    columns:
+      - name: crn
+        data_tests: [unique, not_null]
+
+  - name: mart_data_quality
+    description: Crashes per year and how many have no coordinates (those can't be matched to a site).
+    columns:
+      - name: crash_year
+        data_tests: [unique, not_null]
+
+unit_tests:
+  - name: camera_yearly_fills_zero_years
+    model: mart_camera_crashes_yearly
+    overrides:
+      vars: {first_crash_year: 2006, last_crash_year: 2008}
+    given:
+      - input: ref('int_camera_intersections')
+        rows:
+          - {intersection: A, ticket_start_year: 2007}
+      - input: ref('int_crash_nearest_camera')
+        rows:
+          - {crn: 1, crash_year: 2008, intersection: A}
+      - input: ref('int_crashes')
+        rows:
+          - {crn: 1, crash_year: 2008, is_running_red_light: true, is_angle_crash: false, is_fatal_or_serious_injury: false}
+    expect:
+      rows:
+        - {intersection: A, crash_year: 2006, crashes: 0, red_light_running_crashes: 0}
+        - {intersection: A, crash_year: 2007, crashes: 0, red_light_running_crashes: 0}
+        - {intersection: A, crash_year: 2008, crashes: 1, red_light_running_crashes: 1}
+
+  - name: camera_yearly_labels_periods
+    model: mart_camera_crashes_yearly
+    overrides:
+      vars: {first_crash_year: 2006, last_crash_year: 2008}
+    given:
+      - input: ref('int_camera_intersections')
+        rows:
+          - {intersection: A, ticket_start_year: 2007}
+          # tickets began before the crash data: every year is after
+          - {intersection: B, ticket_start_year: 2005}
+      - input: ref('int_crash_nearest_camera')
+        rows: []
+      - input: ref('int_crashes')
+        rows: []
+    expect:
+      rows:
+        - {intersection: A, crash_year: 2006, period: before}
+        - {intersection: A, crash_year: 2007, period: start year}
+        - {intersection: A, crash_year: 2008, period: after}
+        - {intersection: B, crash_year: 2006, period: after}
+        - {intersection: B, crash_year: 2007, period: after}
+        - {intersection: B, crash_year: 2008, period: after}
+
+  - name: dim_counts_before_years
+    model: dim_camera_intersection
+    overrides:
+      vars: {first_crash_year: 2006, last_crash_year: 2008}
+    given:
+      - input: ref('int_camera_intersections')
+        rows:
+          - {intersection: A, ticket_start_year: 2008}
+          - {intersection: B, ticket_start_year: 2005}
+      - input: ref('int_crash_nearest_camera')
+        rows:
+          - {crn: 1, crash_year: 2006, intersection: A}
+          - {crn: 2, crash_year: 2007, intersection: A}
+    expect:
+      rows:
+        - {intersection: A, before_years: 2, total_crashes: 2}
+        - {intersection: B, before_years: 0, total_crashes: 0}
+
+  - name: by_group_excludes_camera_crashes
+    model: mart_crashes_yearly_by_group
+    overrides:
+      vars: {first_crash_year: 2010, last_crash_year: 2010}
+    given:
+      - input: ref('int_crashes')
+        rows:
+          # signal crash at a camera site
+          - {crn: 1, crash_year: 2010, has_coordinates: true, is_interstate: false, is_traffic_signal: true, is_running_red_light: true}
+          # signal crash elsewhere
+          - {crn: 2, crash_year: 2010, has_coordinates: true, is_interstate: false, is_traffic_signal: true, is_running_red_light: false}
+          # not at a signal, not near a camera: neither group
+          - {crn: 3, crash_year: 2010, has_coordinates: true, is_interstate: false, is_traffic_signal: false, is_running_red_light: false}
+          # near a camera but not at a signal (mid-block): neither group
+          - {crn: 4, crash_year: 2010, has_coordinates: true, is_interstate: false, is_traffic_signal: false, is_running_red_light: false}
+          # signal crash with no coordinates: can't be placed, neither group
+          - {crn: 5, crash_year: 2010, has_coordinates: false, is_interstate: false, is_traffic_signal: true, is_running_red_light: false}
+          # signal crash flagged interstate (e.g. a ramp signal): neither group
+          - {crn: 6, crash_year: 2010, has_coordinates: true, is_traffic_signal: true, is_running_red_light: false, is_interstate: true}
+      - input: ref('int_crash_nearest_camera')
+        rows:
+          - {crn: 1, crash_year: 2010, intersection: A}
+          - {crn: 4, crash_year: 2010, intersection: A}
+    expect:
+      rows:
+        - {crash_year: 2010, site_group: camera intersections, crashes: 1, red_light_running_crashes: 1, crashes_index: 100.0}
+        - {crash_year: 2010, site_group: other signalized intersections, crashes: 1, red_light_running_crashes: 0, crashes_index: 100.0}
+
+  - name: by_group_index_uses_group_average
+    model: mart_crashes_yearly_by_group
+    overrides:
+      vars: {first_crash_year: 2010, last_crash_year: 2011}
+    given:
+      - input: ref('int_crashes')
+        rows:
+          - {crn: 1, crash_year: 2010, has_coordinates: true, is_interstate: false, is_traffic_signal: true, is_running_red_light: false}
+          - {crn: 2, crash_year: 2010, has_coordinates: true, is_interstate: false, is_traffic_signal: true, is_running_red_light: false}
+          - {crn: 3, crash_year: 2010, has_coordinates: true, is_interstate: false, is_traffic_signal: true, is_running_red_light: false}
+          - {crn: 4, crash_year: 2011, has_coordinates: true, is_interstate: false, is_traffic_signal: true, is_running_red_light: false}
+      - input: ref('int_crash_nearest_camera')
+        rows: []
+    expect:
+      # other signalized: 3 and 1 crashes, average 2 -> 150 and 50; camera group has none -> 0s, null index
+      rows:
+        - {crash_year: 2010, site_group: camera intersections, crashes: 0, crashes_index: null}
+        - {crash_year: 2011, site_group: camera intersections, crashes: 0, crashes_index: null}
+        - {crash_year: 2010, site_group: other signalized intersections, crashes: 3, crashes_index: 150.0}
+        - {crash_year: 2011, site_group: other signalized intersections, crashes: 1, crashes_index: 50.0}
+
+  - name: data_quality_counts_missing_coordinates
+    model: mart_data_quality
+    given:
+      - input: ref('int_crashes')
+        rows:
+          - {crn: 1, crash_year: 2006, has_coordinates: true, is_interstate: false}
+          - {crn: 2, crash_year: 2006, has_coordinates: true, is_interstate: false}
+          - {crn: 3, crash_year: 2006, has_coordinates: false, is_interstate: false}
+    expect:
+      rows:
+        - {crash_year: 2006, crashes: 3, crashes_without_coordinates: 1, share_without_coordinates: 0.3333}

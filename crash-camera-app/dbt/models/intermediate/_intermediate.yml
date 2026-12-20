@@ -1,0 +1,128 @@
+version: 2
+
+models:
+  - name: int_camera_intersections
+    description: >
+      One row per camera site (corrected name from the camera_intersections seed), with its
+      point and the earliest warning and ticket dates among its cameras.
+    columns:
+      - name: intersection
+        data_tests: [unique, not_null]
+      - name: first_ticket_date
+        data_tests: [not_null]
+
+  - name: int_crashes
+    description: >
+      One row per Philadelphia crash with its flags; a crash with no flags row gets false
+      flags. is_traffic_signal: PennDOT traffic control TCD_TYPE 2 (traffic signal).
+    columns:
+      - name: crn
+        data_tests: [unique, not_null]
+
+  - name: int_crash_nearest_camera
+    description: >
+      Crashes within camera_radius_m (dbt var, 100 m) of a camera site, each counted once at
+      the nearest site. Crashes without coordinates can't be placed and are left out, and so
+      are interstate crashes (e.g. on I-676 below Broad & Vine), which don't pass the signal.
+    columns:
+      - name: crn
+        data_tests: [unique, not_null]
+      - name: intersection
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('int_camera_intersections')
+                field: intersection
+
+unit_tests:
+  - name: camera_intersections_use_earliest_dates
+    model: int_camera_intersections
+    given:
+      - input: ref('stg_red_light_cameras')
+        rows:
+          - {site_id: A1, intersection: "A St @ B St", warning_start_date: "2007-01-01", ticket_start_date: "2007-03-01"}
+          - {site_id: A2, intersection: "A St @ B St", warning_start_date: "2009-05-01", ticket_start_date: "2009-07-01"}
+          # a misnamed approach that the seed maps to the same site
+          - {site_id: A3, intersection: "A Street @ B St", warning_start_date: "2006-11-01", ticket_start_date: "2007-02-01"}
+      - input: ref('camera_intersections')
+        rows:
+          - {camera_intersection: "A St @ B St", intersection: "A St @ B St", latitude: 40.0, longitude: -75.1, ais_name: "A ST & B ST"}
+          - {camera_intersection: "A Street @ B St", intersection: "A St @ B St", latitude: 40.0, longitude: -75.1, ais_name: "A ST & B ST"}
+    expect:
+      rows:
+        - {intersection: "A St @ B St", latitude: 40.0, longitude: -75.1, camera_count: 3, first_warning_date: "2006-11-01", first_ticket_date: "2007-02-01", ticket_start_year: 2007}
+
+  - name: crashes_join_flags
+    model: int_crashes
+    given:
+      - input: ref('stg_penndot_crashes')
+        rows:
+          - {crn: 1, crash_year: 2010, crash_month: 5, latitude: 40.0, longitude: -75.1, tcd_type: 2}
+          - {crn: 2, crash_year: 2010, crash_month: 6, latitude: null, longitude: null, tcd_type: 0}
+      - input: ref('stg_penndot_crash_flags')
+        rows:
+          - {crn: 1, crash_year: 2010, is_running_red_light: true, is_angle_crash: true, is_signalized_intersection: true, is_fatal_or_serious_injury: false, is_interstate: true}
+    expect:
+      rows:
+        - {crn: 1, crash_year: 2010, is_traffic_signal: true, is_running_red_light: true, is_angle_crash: true, is_fatal_or_serious_injury: false, is_interstate: true, has_coordinates: true}
+        - {crn: 2, crash_year: 2010, is_traffic_signal: false, is_running_red_light: false, is_angle_crash: false, is_fatal_or_serious_injury: false, is_interstate: false, has_coordinates: false}
+
+  - name: nearest_camera_picks_closest_site
+    model: int_crash_nearest_camera
+    given:
+      - input: ref('int_crashes')
+        rows:
+          # ~44 m from A and ~67 m from B: both within 100 m, A is nearer
+          - {crn: 1, crash_year: 2010, latitude: 40.00040, longitude: -75.1, has_coordinates: true, is_interstate: false}
+          # ~222 m from A: outside 100 m
+          - {crn: 2, crash_year: 2010, latitude: 40.00200, longitude: -75.1, has_coordinates: true, is_interstate: false}
+      - input: ref('int_camera_intersections')
+        rows:
+          - {intersection: A, latitude: 40.0000, longitude: -75.1}
+          - {intersection: B, latitude: 40.0010, longitude: -75.1}
+    expect:
+      rows:
+        - {crn: 1, crash_year: 2010, intersection: A}
+
+  - name: nearest_camera_skips_missing_coordinates
+    model: int_crash_nearest_camera
+    given:
+      - input: ref('int_crashes')
+        rows:
+          - {crn: 3, crash_year: 2006, latitude: null, longitude: null, has_coordinates: false, is_interstate: false}
+      - input: ref('int_camera_intersections')
+        rows:
+          - {intersection: A, latitude: 40.0, longitude: -75.1}
+    expect:
+      rows: []
+
+  - name: nearest_camera_measures_meters
+    model: int_crash_nearest_camera
+    given:
+      - input: ref('int_crashes')
+        rows:
+          # 0.0009 deg of latitude = 100.07 m: just outside; 0.0008 deg = 88.96 m: inside
+          - {crn: 4, crash_year: 2010, latitude: 40.0009, longitude: -75.1, has_coordinates: true, is_interstate: false}
+          - {crn: 5, crash_year: 2010, latitude: 39.9992, longitude: -75.1, has_coordinates: true, is_interstate: false}
+      - input: ref('int_camera_intersections')
+        rows:
+          - {intersection: A, latitude: 40.0, longitude: -75.1}
+    expect:
+      rows:
+        - {crn: 5, crash_year: 2010, intersection: A, distance_m: 88.96}
+
+  - name: nearest_camera_skips_interstate
+    model: int_crash_nearest_camera
+    given:
+      - input: ref('int_crashes')
+        rows:
+          # on an expressway passing under the intersection
+          - {crn: 6, crash_year: 2010, latitude: 40.0, longitude: -75.1, has_coordinates: true, is_interstate: true}
+          - {crn: 7, crash_year: 2010, latitude: 40.0, longitude: -75.1, has_coordinates: true, is_interstate: false}
+      - input: ref('int_camera_intersections')
+        rows:
+          - {intersection: A, latitude: 40.0, longitude: -75.1}
+    expect:
+      rows:
+        - {crn: 7, crash_year: 2010, intersection: A}

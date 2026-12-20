@@ -1,0 +1,28 @@
+[project]
+name = "osm-app"
+version = "0.1.0"
+description = "OpenStreetMap (Geofabrik extracts) converted to GeoParquet with QuackOSM"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "duckdb>=2.0.1",
+    "pyarrow>=26.0.1",
+    "quackosm>=0.20.0",
+    "requests>=2.34.2",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.15,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]  # line length is handled by `ruff format`
+
+[dependency-groups]
+dev = [
+    "ruff>=0.17.7",
+]

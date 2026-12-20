@@ -1,0 +1,26 @@
+version: 2
+
+models:
+  - name: int_flights
+    description: >
+      Each flight with is_departed (not cancelled, delay recorded: counts in departure delay)
+      and is_arrived (not cancelled or diverted, delay recorded: counts in arrival delay).
+
+unit_tests:
+  - name: flights_flag_which_delays_count
+    model: int_flights
+    given:
+      - input: ref('stg_bts_ontime')
+        rows:
+          - {airline: AA, is_cancelled: false, is_diverted: false, dep_delay: 3, arr_delay: -2}
+          - {airline: DL, is_cancelled: false, is_diverted: true, dep_delay: 20, arr_delay: null}
+          # BTS can record a departure delay for a flight that was then cancelled
+          - {airline: UA, is_cancelled: true, is_diverted: false, dep_delay: 45, arr_delay: null}
+          # reached its destination, but no arrival time was recorded
+          - {airline: YX, is_cancelled: false, is_diverted: false, dep_delay: 0, arr_delay: null}
+    expect:
+      rows:
+        - {airline: AA, is_departed: true, is_arrived: true}
+        - {airline: DL, is_departed: true, is_arrived: false}
+        - {airline: UA, is_departed: false, is_arrived: false}
+        - {airline: YX, is_departed: true, is_arrived: false}

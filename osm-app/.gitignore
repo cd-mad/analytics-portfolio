@@ -1,0 +1,5 @@
+# Data (regenerate with scripts/)
+data/raw/*
+data/preview/*
+!data/**/.gitkeep
+data/cache/*

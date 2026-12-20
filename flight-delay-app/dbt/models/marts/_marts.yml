@@ -1,0 +1,167 @@
+version: 2
+
+models:
+  - name: mart_daily_airport_airline_delay
+    description: >
+      One row per day x airport x airline with both sides of the airport (full outer join):
+      dep_* for flights scheduled to leave, arr_* for flights scheduled to arrive. Sums and
+      counts only, so rows can be added across days, airlines and airports before dividing:
+      share 15+ minutes late = dep_late_15 / dep_flown; average minutes late (early = 0) =
+      dep_delay_minutes / dep_flown; the same with arr_late_15, arr_delay_minutes,
+      arr_completed. Cancelled flights are in *_flights and *_cancelled* only; diverted
+      flights count in departure delay but not arrival delay.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "concat_ws('|', cast(flight_date as string), airport, airline)"
+    columns:
+      - name: flight_date
+        description: Scheduled departure date of the flights, local time (BTS FlightDate).
+        data_tests: [not_null]
+      - name: airport
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_airport')
+                field: airport
+      - name: airline
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_airline')
+                field: airline
+      - name: dep_flights
+        description: Flights scheduled to leave the airport, cancelled ones included.
+      - name: dep_flown
+        description: Departures that weren't cancelled (the base for departure delay).
+      - name: dep_delay_minutes
+        description: Sum of minutes late leaving the gate, early counted as 0, over dep_flown.
+      - name: dep_late_15
+        description: Departures 15+ minutes late (BTS DepDel15).
+      - name: dep_arr_late_15
+        description: Departures that reached their destination 15+ minutes late; the flights behind dep_cause_*.
+      - name: arr_completed
+        description: Arrivals that weren't cancelled or diverted (the base for arrival delay).
+      - name: arr_delay_minutes
+        description: Sum of minutes late at the gate, early counted as 0, over arr_completed.
+      - name: arr_late_15
+        description: Arrivals 15+ minutes late (BTS ArrDel15); the flights behind arr_cause_*.
+
+  - name: mart_monthly_delay_histogram
+    description: >
+      Flights per whole minute of signed delay (negative = early), per month x airport x
+      airline x direction (departure / arrival), so the app can find the median for any
+      whole months, airlines and airports. Bins are clipped to the vars histogram_min_minutes
+      and histogram_max_minutes.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "concat_ws('|', cast(month_start as string), airport, airline, direction, cast(delay_minutes as string))"
+    columns:
+      - name: month_start
+        data_tests: [not_null]
+      - name: direction
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [departure, arrival]
+      - name: delay_minutes
+        data_tests: [not_null]
+      - name: flights
+        data_tests: [not_null]
+
+  - name: dim_airport
+    description: One row per airport code in the flight data, with its BTS name.
+    columns:
+      - name: airport
+        data_tests: [unique, not_null]
+      - name: airport_name
+        data_tests: [not_null]
+
+  - name: dim_airline
+    description: One row per reporting airline in the flight data, with its BTS name.
+    columns:
+      - name: airline
+        data_tests: [unique, not_null]
+      - name: airline_name
+        data_tests: [not_null]
+
+unit_tests:
+  - name: daily_mart_applies_delay_rules_and_keeps_one_sided_airports
+    description: >
+      Cancelled flights are counted but add no delay (even when BTS has a departure delay for
+      them); diverted flights count in departure delay only; blank cause minutes add nothing;
+      PIT has only AA departures and only WN arrivals, ORD only arrivals, XNA only departures,
+      and every one keeps its row.
+    model: mart_daily_airport_airline_delay
+    given:
+      - input: ref('int_flights')
+        rows:
+          - {flight_date: "2026-10-01", airline: AA, origin: PIT, dest: ORD, is_cancelled: false, cancellation_code: null, is_diverted: false, is_departed: true, is_arrived: true, dep_delay: 20, dep_delay_minutes: 20, is_dep_15_late: true, arr_delay: 30, arr_delay_minutes: 30, is_arr_15_late: true, carrier_delay_minutes: 10, weather_delay_minutes: 0, nas_delay_minutes: 20, security_delay_minutes: 0, late_aircraft_delay_minutes: 0}
+          - {flight_date: "2026-10-01", airline: AA, origin: PIT, dest: ORD, is_cancelled: false, cancellation_code: null, is_diverted: false, is_departed: true, is_arrived: true, dep_delay: -5, dep_delay_minutes: 0, is_dep_15_late: false, arr_delay: -10, arr_delay_minutes: 0, is_arr_15_late: false, carrier_delay_minutes: null, weather_delay_minutes: null, nas_delay_minutes: null, security_delay_minutes: null, late_aircraft_delay_minutes: null}
+          - {flight_date: "2026-10-01", airline: AA, origin: PIT, dest: ORD, is_cancelled: true, cancellation_code: B, is_diverted: false, is_departed: false, is_arrived: false, dep_delay: 50, dep_delay_minutes: 50, is_dep_15_late: true, arr_delay: null, arr_delay_minutes: null, is_arr_15_late: null, carrier_delay_minutes: null, weather_delay_minutes: null, nas_delay_minutes: null, security_delay_minutes: null, late_aircraft_delay_minutes: null}
+          - {flight_date: "2026-10-01", airline: AA, origin: PIT, dest: ORD, is_cancelled: false, cancellation_code: null, is_diverted: true, is_departed: true, is_arrived: false, dep_delay: 40, dep_delay_minutes: 40, is_dep_15_late: true, arr_delay: null, arr_delay_minutes: null, is_arr_15_late: null, carrier_delay_minutes: null, weather_delay_minutes: null, nas_delay_minutes: null, security_delay_minutes: null, late_aircraft_delay_minutes: null}
+          - {flight_date: "2026-10-01", airline: WN, origin: XNA, dest: PIT, is_cancelled: false, cancellation_code: null, is_diverted: false, is_departed: true, is_arrived: true, dep_delay: 0, dep_delay_minutes: 0, is_dep_15_late: false, arr_delay: 3, arr_delay_minutes: 3, is_arr_15_late: false, carrier_delay_minutes: null, weather_delay_minutes: null, nas_delay_minutes: null, security_delay_minutes: null, late_aircraft_delay_minutes: null}
+    expect:
+      rows:
+        - {flight_date: "2026-10-01", airport: PIT, airline: AA, dep_flights: 4, dep_cancelled: 1, dep_cancelled_carrier: 0, dep_cancelled_weather: 1, dep_diverted: 1, dep_flown: 3, dep_delay_minutes: 60, dep_late_15: 2, dep_arr_late_15: 1, dep_cause_carrier_minutes: 10, dep_cause_nas_minutes: 20, dep_cause_weather_minutes: 0, arr_flights: 0, arr_completed: 0, arr_delay_minutes: 0, arr_late_15: 0, arr_cause_carrier_minutes: 0}
+        - {flight_date: "2026-10-01", airport: ORD, airline: AA, dep_flights: 0, dep_cancelled: 0, dep_cancelled_carrier: 0, dep_cancelled_weather: 0, dep_diverted: 0, dep_flown: 0, dep_delay_minutes: 0, dep_late_15: 0, dep_arr_late_15: 0, dep_cause_carrier_minutes: 0, dep_cause_nas_minutes: 0, dep_cause_weather_minutes: 0, arr_flights: 4, arr_completed: 2, arr_delay_minutes: 30, arr_late_15: 1, arr_cause_carrier_minutes: 10}
+        - {flight_date: "2026-10-01", airport: PIT, airline: WN, dep_flights: 0, dep_cancelled: 0, dep_cancelled_carrier: 0, dep_cancelled_weather: 0, dep_diverted: 0, dep_flown: 0, dep_delay_minutes: 0, dep_late_15: 0, dep_arr_late_15: 0, dep_cause_carrier_minutes: 0, dep_cause_nas_minutes: 0, dep_cause_weather_minutes: 0, arr_flights: 1, arr_completed: 1, arr_delay_minutes: 3, arr_late_15: 0, arr_cause_carrier_minutes: 0}
+        - {flight_date: "2026-10-01", airport: XNA, airline: WN, dep_flights: 1, dep_cancelled: 0, dep_cancelled_carrier: 0, dep_cancelled_weather: 0, dep_diverted: 0, dep_flown: 1, dep_delay_minutes: 0, dep_late_15: 0, dep_arr_late_15: 0, dep_cause_carrier_minutes: 0, dep_cause_nas_minutes: 0, dep_cause_weather_minutes: 0, arr_flights: 0, arr_completed: 0, arr_delay_minutes: 0, arr_late_15: 0, arr_cause_carrier_minutes: 0}
+
+  - name: daily_mart_counts_arrival_cancellations_by_code
+    model: mart_daily_airport_airline_delay
+    given:
+      - input: ref('int_flights')
+        rows:
+          - {flight_date: "2026-10-02", airline: DL, origin: ATL, dest: PIT, is_cancelled: true, cancellation_code: A, is_diverted: false, is_departed: false, is_arrived: false}
+          - {flight_date: "2026-10-02", airline: DL, origin: ATL, dest: PIT, is_cancelled: true, cancellation_code: C, is_diverted: false, is_departed: false, is_arrived: false}
+          - {flight_date: "2026-10-02", airline: DL, origin: ATL, dest: PIT, is_cancelled: true, cancellation_code: D, is_diverted: false, is_departed: false, is_arrived: false}
+    expect:
+      rows:
+        - {airport: ATL, dep_cancelled: 3, dep_cancelled_carrier: 1, dep_cancelled_nas: 1, dep_cancelled_security: 1, arr_cancelled: 0, arr_cancelled_carrier: 0}
+        - {airport: PIT, dep_cancelled: 0, dep_cancelled_carrier: 0, dep_cancelled_nas: 0, dep_cancelled_security: 0, arr_cancelled: 3, arr_cancelled_carrier: 1}
+
+  - name: histogram_clips_bins_and_applies_delay_rules
+    description: >
+      Bins outside -30..60 minutes land in the edge bins; cancelled flights are left out of
+      both sides and diverted flights out of arrivals.
+    model: mart_monthly_delay_histogram
+    overrides:
+      vars: {histogram_min_minutes: -30, histogram_max_minutes: 60}
+    given:
+      - input: ref('int_flights')
+        rows:
+          - {flight_date: "2026-10-03", airline: AA, origin: PIT, dest: ORD, is_departed: true, is_arrived: true, dep_delay: -45, arr_delay: -40}
+          - {flight_date: "2026-10-20", airline: AA, origin: PIT, dest: ORD, is_departed: true, is_arrived: true, dep_delay: -31, arr_delay: 0}
+          - {flight_date: "2026-10-21", airline: AA, origin: PIT, dest: ORD, is_departed: true, is_arrived: true, dep_delay: 100, arr_delay: 95}
+          - {flight_date: "2026-10-21", airline: AA, origin: PIT, dest: ORD, is_departed: true, is_arrived: false, dep_delay: 7, arr_delay: null}
+          - {flight_date: "2026-10-21", airline: AA, origin: PIT, dest: ORD, is_departed: false, is_arrived: false, dep_delay: 12, arr_delay: null}
+    expect:
+      rows:
+        - {month_start: "2026-10-01", airport: PIT, airline: AA, direction: departure, delay_minutes: -30, flights: 2}
+        - {month_start: "2026-10-01", airport: PIT, airline: AA, direction: departure, delay_minutes: 7, flights: 1}
+        - {month_start: "2026-10-01", airport: PIT, airline: AA, direction: departure, delay_minutes: 60, flights: 1}
+        - {month_start: "2026-10-01", airport: ORD, airline: AA, direction: arrival, delay_minutes: -30, flights: 1}
+        - {month_start: "2026-10-01", airport: ORD, airline: AA, direction: arrival, delay_minutes: 0, flights: 1}
+        - {month_start: "2026-10-01", airport: ORD, airline: AA, direction: arrival, delay_minutes: 60, flights: 1}
+
+  - name: dim_airport_names_airports_and_counts_both_sides
+    model: dim_airport
+    given:
+      - input: ref('stg_bts_ontime')
+        rows:
+          - {flight_date: "2026-10-01", origin: PIT, origin_airport_id: 14122, origin_city: "Pittsburgh, PA", origin_state: PA, dest: ORD, dest_airport_id: 13930, dest_city: "Chicago, IL", dest_state: IL}
+          - {flight_date: "2026-10-02", origin: ORD, origin_airport_id: 13930, origin_city: "Chicago, IL", origin_state: IL, dest: PIT, dest_airport_id: 14122, dest_city: "Pittsburgh, PA", dest_state: PA}
+          - {flight_date: "2026-10-03", origin: PIT, origin_airport_id: 14122, origin_city: "Pittsburgh, PA", origin_state: PA, dest: ZZZ, dest_airport_id: 99999, dest_city: "Nowhere, PA", dest_state: PA}
+      - input: ref('stg_bts_airports')
+        rows:
+          - {airport_id: 14122, airport_name: "Pittsburgh International"}
+          - {airport_id: 13930, airport_name: "Chicago International"}
+    expect:
+      rows:
+        - {airport: PIT, airport_id: 14122, airport_name: "Pittsburgh International", departures: 2, arrivals: 1, first_flight_date: "2026-10-01", last_flight_date: "2026-10-03"}
+        - {airport: ORD, airport_id: 13930, airport_name: "Chicago International", departures: 1, arrivals: 1, first_flight_date: "2026-10-01", last_flight_date: "2026-10-02"}
+        - {airport: ZZZ, airport_id: 99999, airport_name: "Nowhere, PA", departures: 0, arrivals: 1, first_flight_date: "2026-10-03", last_flight_date: "2026-10-03"}

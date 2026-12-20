@@ -1,0 +1,6 @@
+# The image is built from pyproject.toml, uv.lock and .python-version only;
+# everything else is mounted at run time.
+*
+!pyproject.toml
+!uv.lock
+!.python-version

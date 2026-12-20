@@ -1,0 +1,65 @@
+version: 2
+
+models:
+  - name: stg_red_light_cameras
+    description: One row per camera approach, with warning and ticket start dates parsed.
+    columns:
+      - name: site_id
+        data_tests: [unique, not_null]
+      - name: intersection
+        description: Intersection name as in the camera table, trimmed (joins the camera_intersections seed).
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('camera_intersections')
+                field: camera_intersection
+      - name: ticket_start_date
+        data_tests: [not_null]
+
+  - name: stg_penndot_crashes
+    description: Philadelphia crashes, one row per crash; coordinates of 0 become null.
+    columns:
+      - name: crn
+        data_tests: [unique, not_null]
+      - name: crash_year
+        data_tests: [not_null]
+
+  - name: stg_penndot_crash_flags
+    description: Crash flags as booleans, one row per crash.
+    columns:
+      - name: crn
+        data_tests: [unique, not_null]
+
+unit_tests:
+  - name: cameras_parse_dates
+    model: stg_red_light_cameras
+    given:
+      - input: source('raw', 'red_light_cameras')
+        rows:
+          - {site_id: PI001, intersection: "City Hall ", site_location: "NB S Broad St @ S Penn Square", warnings: "02/23/2005 12:00:00 AM", citations: "06/23/2005 12:00:00 AM", number_of_approaches: 6, sensor_type: PLP}
+    expect:
+      rows:
+        - {site_id: PI001, intersection: "City Hall", warning_start_date: "2005-02-23", ticket_start_date: "2005-06-23", number_of_approaches: 6}
+
+  - name: crashes_treat_zero_coordinates_as_missing
+    model: stg_penndot_crashes
+    given:
+      - input: source('raw', 'penndot_crashes')
+        rows:
+          - {crn: 1, crash_year: 2010, crash_month: 5, dec_latitude: 40.0, dec_longitude: -75.1, tcd_type: 2, year: "2010"}
+          - {crn: 2, crash_year: 2010, crash_month: 5, dec_latitude: 0.0, dec_longitude: 0.0, tcd_type: 0, year: "2010"}
+    expect:
+      rows:
+        - {crn: 1, crash_year: 2010, latitude: 40.0, longitude: -75.1, tcd_type: 2}
+        - {crn: 2, crash_year: 2010, latitude: null, longitude: null, tcd_type: 0}
+
+  - name: crash_flags_become_booleans
+    model: stg_penndot_crash_flags
+    given:
+      - input: source('raw', 'penndot_crash_flags')
+        rows:
+          - {crn: 1, running_red_lt: 1, signalized_int: 1, angle_crash: 0, intersection: 1, fatal_or_susp_serious_inj: 0, interstate: 1, year: "2010"}
+    expect:
+      rows:
+        - {crn: 1, crash_year: 2010, is_running_red_light: true, is_signalized_intersection: true, is_angle_crash: false, is_fatal_or_serious_injury: false, is_interstate: true}

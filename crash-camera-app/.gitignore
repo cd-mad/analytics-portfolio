@@ -1,0 +1,10 @@
+# Data (regenerate with scripts/)
+data/raw/*
+data/marts/*
+!data/**/.gitkeep
+
+# dbt output
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/
+dbt/.user.yml

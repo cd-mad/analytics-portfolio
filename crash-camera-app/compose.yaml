@@ -1,0 +1,27 @@
+# docker compose run --rm dbt build     build and test every model (default command)
+# docker compose up app                 dashboard at http://localhost:8050
+services:
+  dbt:
+    build: .
+    image: crash-camera-app
+    working_dir: /app/dbt
+    entrypoint: ["dbt"]
+    command: ["build"]
+    volumes:
+      - .:/app                 # project files, data/raw in and data/marts out
+      - warehouse:/warehouse   # Spark's catalog and tables, kept between runs
+
+  app:
+    image: crash-camera-app
+    build: .
+    working_dir: /app
+    command: ["python", "app/app.py"]
+    environment:
+      HOST: 0.0.0.0
+    ports:
+      - "8050:8050"
+    volumes:
+      - .:/app
+
+volumes:
+  warehouse:
